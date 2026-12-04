@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:msollaally/core/utils/file_viewer_helper.dart';
 import 'package:msollaally/feature/teacher/courses/course_module/model/course_module_model.dart';
 import 'package:msollaally/feature/teacher/courses/course_module/widget/file_icon.dart';
 
@@ -14,7 +15,12 @@ class FileTile extends StatelessWidget {
       contentPadding: EdgeInsets.zero,
       leading: FileIcon(type: file.fileType),
       title: Text(file.name, overflow: TextOverflow.ellipsis),
-      // subtitle: file.mimeType.isEmpty ? null : Text(file.mimeType),
+      onTap: () => openCourseFile(
+        context,
+        url: file.fileUrl,
+        name: file.name,
+        type: file.fileType,
+      ),
       trailing: onDelete == null
           ? null
           : IconButton(

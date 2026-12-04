@@ -148,8 +148,8 @@ class ModuleFileApiModel {
   factory ModuleFileApiModel.fromJson(Map<String, dynamic> json) {
     return ModuleFileApiModel(
       id: _readInt(json['id']),
-      name: (json['name'] ?? '').toString(),
-      fileUrl: (json['fileUrl'] ?? '').toString(),
+      name: (json['name'] ?? json['title'] ?? '').toString(),
+      fileUrl: (json['fileUrl'] ?? json['url'] ?? '').toString(),
       type: (json['type'] ?? '').toString(),
       mimeType: (json['mimeType'] ?? '').toString(),
     );
@@ -176,6 +176,20 @@ class ModuleFileApiModel {
         normalizedMime.contains('document')) {
       return 'doc';
     }
+
+    for (final candidate in [name, fileUrl.split('?').first]) {
+      if (candidate.contains('.')) {
+        final ext = candidate.split('.').last.toLowerCase().trim();
+        if (ext == 'pdf') return 'pdf';
+        if (ext == 'jpg' || ext == 'jpeg' || ext == 'png' || ext == 'webp') {
+          return 'img';
+        }
+        if (ext == 'mp4' || ext == 'mov' || ext == 'avi') return 'video';
+        if (ext == 'ppt' || ext == 'pptx') return 'ppt';
+        if (ext == 'doc' || ext == 'docx') return 'doc';
+      }
+    }
+
     return 'file';
   }
 }

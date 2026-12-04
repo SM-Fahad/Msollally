@@ -255,6 +255,7 @@ class ModuleFile {
   final String url;
   final String extension;
   final String type;
+  final String mimeType;
 
   const ModuleFile({
     required this.id,
@@ -262,6 +263,7 @@ class ModuleFile {
     required this.url,
     required this.extension,
     required this.type,
+    this.mimeType = '',
   });
 
   factory ModuleFile.fromJson(Map<String, dynamic> json) {
@@ -269,6 +271,7 @@ class ModuleFile {
     final String rawUrl = (json['url'] ?? json['fileUrl'] ?? '').toString();
     final String rawExtension = (json['extension'] ?? '').toString();
     final String rawType = (json['type'] ?? '').toString();
+    final String rawMimeType = (json['mimeType'] ?? '').toString();
 
     return ModuleFile(
       id: _parseInt(json['id']),
@@ -276,6 +279,7 @@ class ModuleFile {
       url: rawUrl,
       extension: rawExtension,
       type: rawType,
+      mimeType: rawMimeType,
     );
   }
 
@@ -296,27 +300,40 @@ class ModuleFile {
     if (normalized == 'xls' || normalized == 'xlsx' || normalized == 'csv') return 'xls';
     if (normalized == 'txt') return 'txt';
 
+    final String lowerMime = mimeType.toLowerCase().trim();
+    if (lowerMime.contains('pdf')) return 'pdf';
+    if (lowerMime.startsWith('image/')) return 'image';
+    if (lowerMime.startsWith('video/')) return 'video';
+
     final String normalizedType = type.toLowerCase().trim();
-    if (normalizedType.isNotEmpty) {
+    if (normalizedType.isNotEmpty && normalizedType != 'file') {
       return normalizedType;
     }
 
-    if (name.contains('.')) {
-      final inferred = name.split('.').last.toLowerCase();
-      if (inferred == 'pdf') return 'pdf';
-      if (inferred == 'jpg' ||
-          inferred == 'jpeg' ||
-          inferred == 'png' ||
-          inferred == 'webp') {
-        return 'image';
+    for (final candidate in [name, url.split('?').first]) {
+      if (candidate.contains('.')) {
+        final inferred = candidate.split('.').last.toLowerCase().trim();
+        if (inferred == 'pdf') return 'pdf';
+        if (inferred == 'jpg' ||
+            inferred == 'jpeg' ||
+            inferred == 'png' ||
+            inferred == 'webp') {
+          return 'image';
+        }
+        if (inferred == 'mp4' || inferred == 'mov' || inferred == 'avi') {
+          return 'video';
+        }
+        if (inferred == 'doc' || inferred == 'docx') return 'doc';
+        if (inferred == 'ppt' || inferred == 'pptx') return 'ppt';
+        if (inferred == 'xls' || inferred == 'xlsx' || inferred == 'csv') {
+          return 'xls';
+        }
+        if (inferred == 'txt') return 'txt';
       }
-      if (inferred == 'mp4' || inferred == 'mov' || inferred == 'avi') {
-        return 'video';
-      }
-      if (inferred == 'doc' || inferred == 'docx') return 'doc';
-      if (inferred == 'ppt' || inferred == 'pptx') return 'ppt';
-      if (inferred == 'xls' || inferred == 'xlsx' || inferred == 'csv') return 'xls';
-      if (inferred == 'txt') return 'txt';
+    }
+
+    if (normalizedType.isNotEmpty) {
+      return normalizedType;
     }
 
     return 'file';

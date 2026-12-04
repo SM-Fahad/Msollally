@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/const/appcolors.dart';
+import 'package:msollaally/core/utils/file_viewer_helper.dart';
 import 'package:msollaally/routes/app_route.dart';
 import '../controller/course_module_controller.dart';
 import '../model/course_module_model.dart';
@@ -116,7 +117,7 @@ class ModuleCard extends StatelessWidget {
                           )
                         else
                           ...module.files.map(
-                            (file) => _buildModuleFileChip(file),
+                            (file) => _buildModuleFileChip(context, file),
                           ),
                       ],
                     ),
@@ -311,53 +312,81 @@ class ModuleCard extends StatelessWidget {
     return DateFormat('MMM d, yyyy').format(value);
   }
 
-  Widget _buildModuleFileChip(ModuleFile file) {
+  Widget _buildModuleFileChip(BuildContext context, ModuleFile file) {
     final isDeleting = controller.isDeletingModuleFile(file.id);
     final label = file.name.isEmpty ? file.fileType.toUpperCase() : file.name;
 
     return Container(
       constraints: const BoxConstraints(maxWidth: 220),
-      padding: const EdgeInsets.only(left: 6),
       decoration: BoxDecoration(
         color: Colors.grey.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colors.grey.withValues(alpha: 0.25)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FileIcon(type: file.fileType),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: getTextStyle(fontSize: 12),
+      child: Material(
+        color: Colors.transparent,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: InkWell(
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(18),
+                ),
+                onTap: () => openCourseFile(
+                  context,
+                  url: file.url,
+                  name: label,
+                  type: file.fileType,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    left: 6,
+                    right: 4,
+                    top: 4,
+                    bottom: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      FileIcon(type: file.fileType),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: getTextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-          SizedBox(
-            width: 32,
-            height: 32,
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              tooltip: 'Delete file',
-              onPressed: isDeleting || file.id == 0
-                  ? null
-                  : () => controller.confirmDeleteModuleFile(
-                      module: module,
-                      file: file,
-                    ),
-              icon: isDeleting
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.close, size: 16),
+            SizedBox(
+              width: 32,
+              height: 32,
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                tooltip: 'Delete file',
+                onPressed: isDeleting || file.id == 0
+                    ? null
+                    : () => controller.confirmDeleteModuleFile(
+                        module: module,
+                        file: file,
+                      ),
+                icon: isDeleting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.close, size: 16),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

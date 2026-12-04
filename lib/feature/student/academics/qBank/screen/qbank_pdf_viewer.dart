@@ -14,8 +14,21 @@ class QbankPdfViewer extends StatelessWidget {
   final _hasError = false.obs;
   final _errorMessage = ''.obs;
   final _isLoading = true.obs;
+  final _retryCount = 0.obs;
 
   QbankPdfViewer({super.key, required this.url, required this.title});
+
+  String get _resolvedUrl {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return trimmed;
+    final match = RegExp(
+      r'^https://([^/]+\.[^/]+)\.s3\.([a-z0-9-]+)\.amazonaws\.com/(.*)$',
+    ).firstMatch(trimmed);
+    if (match != null) {
+      return 'https://s3.${match.group(2)}.amazonaws.com/${match.group(1)}/${match.group(3)}';
+    }
+    return trimmed;
+  }
 
   void _onDocumentLoaded(PdfDocumentLoadedDetails _) =>
       _isLoading.value = false;
@@ -32,10 +45,11 @@ class QbankPdfViewer extends StatelessWidget {
     _hasError.value = false;
     _errorMessage.value = '';
     _isLoading.value = true;
+    _retryCount.value++;
   }
 
   Future<void> _openInBrowser() async {
-    final uri = Uri.tryParse(url);
+    final uri = Uri.tryParse(_resolvedUrl);
     if (uri == null) return;
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -50,6 +64,7 @@ class QbankPdfViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pdfUrl = _resolvedUrl;
     return Scaffold(
       appBar: AppBar(
         title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -65,15 +80,15 @@ class QbankPdfViewer extends StatelessWidget {
           ),
         ],
       ),
-      body: url.isEmpty
+      body: pdfUrl.isEmpty
           ? _buildUnavailable()
           : Obx(() {
               if (_hasError.value) return _buildError();
               return Stack(
                 children: [
                   SfPdfViewer.network(
-                    url,
-                    key: ValueKey(url),
+                    pdfUrl,
+                    key: ValueKey('$pdfUrl#${_retryCount.value}'),
                     onDocumentLoaded: _onDocumentLoaded,
                     onDocumentLoadFailed: _onLoadFailed,
                   ),
