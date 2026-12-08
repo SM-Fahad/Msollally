@@ -227,14 +227,14 @@ class ClassFile {
     if (lowerMime.contains('pdf')) return 'pdf';
     if (lowerMime.startsWith('image/')) return 'image';
     if (lowerMime.startsWith('video/')) return 'video';
-    if (lowerMime.contains('word') || lowerMime.contains('document')) {
-      return 'doc';
-    }
     if (lowerMime.contains('presentation') || lowerMime.contains('powerpoint')) {
       return 'ppt';
     }
     if (lowerMime.contains('spreadsheet') || lowerMime.contains('excel') || lowerMime.contains('csv')) {
       return 'xls';
+    }
+    if (lowerMime.contains('word') || lowerMime.contains('document')) {
+      return 'doc';
     }
     if (lowerMime.contains('text')) return 'txt';
 
@@ -304,6 +304,17 @@ class ModuleFile {
     if (lowerMime.contains('pdf')) return 'pdf';
     if (lowerMime.startsWith('image/')) return 'image';
     if (lowerMime.startsWith('video/')) return 'video';
+    if (lowerMime.contains('presentation') || lowerMime.contains('powerpoint')) {
+      return 'ppt';
+    }
+    if (lowerMime.contains('csv')) return 'csv';
+    if (lowerMime.contains('spreadsheet') || lowerMime.contains('excel')) {
+      return 'xls';
+    }
+    if (lowerMime.contains('word') || lowerMime.contains('document')) {
+      return 'doc';
+    }
+    if (lowerMime.contains('text/plain')) return 'txt';
 
     final String normalizedType = type.toLowerCase().trim();
     if (normalizedType.isNotEmpty && normalizedType != 'file') {

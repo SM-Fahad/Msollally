@@ -38,6 +38,7 @@ class ClassFileCard extends StatelessWidget {
       case "docx":
         return Icons.description;
       case "img":
+      case "image":
       case "jpg":
       case "png":
         return Icons.image;
@@ -46,6 +47,12 @@ class ClassFileCard extends StatelessWidget {
       case "ppt":
       case "pptx":
         return Icons.slideshow;
+      case "xls":
+      case "xlsx":
+      case "csv":
+        return Icons.table_chart;
+      case "txt":
+        return Icons.article;
       default:
         return Icons.insert_drive_file;
     }

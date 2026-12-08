@@ -156,9 +156,11 @@ class ModuleFileApiModel {
   }
 
   String get displayType {
-    final normalizedType = type.toLowerCase();
-    final normalizedMime = mimeType.toLowerCase();
-    if (normalizedType.contains('image') || normalizedMime.contains('image')) {
+    final normalizedType = type.toLowerCase().trim();
+    final normalizedMime = mimeType.toLowerCase().trim();
+    if (normalizedType.contains('image') ||
+        normalizedType == 'img' ||
+        normalizedMime.contains('image')) {
       return 'img';
     }
     if (normalizedType.contains('pdf') || normalizedMime.contains('pdf')) {
@@ -168,13 +170,25 @@ class ModuleFileApiModel {
       return 'video';
     }
     if (normalizedType.contains('ppt') ||
-        normalizedMime.contains('presentation')) {
+        normalizedMime.contains('presentation') ||
+        normalizedMime.contains('powerpoint')) {
       return 'ppt';
+    }
+    if (normalizedType == 'csv' || normalizedMime.contains('csv')) {
+      return 'csv';
+    }
+    if (normalizedType.contains('xls') ||
+        normalizedMime.contains('spreadsheet') ||
+        normalizedMime.contains('excel')) {
+      return 'xls';
     }
     if (normalizedType.contains('doc') ||
         normalizedMime.contains('word') ||
         normalizedMime.contains('document')) {
       return 'doc';
+    }
+    if (normalizedType == 'txt' || normalizedMime.contains('text/plain')) {
+      return 'txt';
     }
 
     for (final candidate in [name, fileUrl.split('?').first]) {
@@ -186,7 +200,10 @@ class ModuleFileApiModel {
         }
         if (ext == 'mp4' || ext == 'mov' || ext == 'avi') return 'video';
         if (ext == 'ppt' || ext == 'pptx') return 'ppt';
+        if (ext == 'xls' || ext == 'xlsx') return 'xls';
+        if (ext == 'csv') return 'csv';
         if (ext == 'doc' || ext == 'docx') return 'doc';
+        if (ext == 'txt') return 'txt';
       }
     }
 

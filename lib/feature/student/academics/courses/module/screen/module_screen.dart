@@ -475,17 +475,26 @@ class ModuleCard extends StatelessWidget {
   }
 
   IconData _getFileIcon(String type) {
-    switch (type) {
+    switch (type.toLowerCase()) {
       case "pdf":
         return Icons.picture_as_pdf;
       case "doc":
+      case "docx":
         return Icons.description;
       case "img":
+      case "image":
         return Icons.image;
       case "video":
         return Icons.play_circle;
       case "ppt":
+      case "pptx":
         return Icons.slideshow;
+      case "xls":
+      case "xlsx":
+      case "csv":
+        return Icons.table_chart;
+      case "txt":
+        return Icons.article;
       default:
         return Icons.insert_drive_file;
     }
