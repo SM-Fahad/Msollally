@@ -6,7 +6,12 @@ import 'package:msollaally/feature/student/campus/campus_home/controller/student
 
 class CompetitionRegistrationDialog extends StatelessWidget {
   final int? competitionId;
-  const CompetitionRegistrationDialog({super.key, this.competitionId});
+  final String? competitionName;
+  const CompetitionRegistrationDialog({
+    super.key,
+    this.competitionId,
+    this.competitionName,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -28,11 +33,11 @@ class CompetitionRegistrationDialog extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           "Competition Registration",
                           style: TextStyle(
                             fontSize: 18,
@@ -40,10 +45,13 @@ class CompetitionRegistrationDialog extends StatelessWidget {
                             color: AppColors.black1D1D1D,
                           ),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 4),
                         Text(
-                          "Complete your registration for the CRDB Bank Student Quiz Competition",
-                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                          "Complete your registration for ${competitionName?.isNotEmpty == true ? competitionName : 'this Fursa Zone competition'} (profile details auto-filled if omitted)",
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey,
+                          ),
                         ),
                       ],
                     ),
@@ -162,7 +170,12 @@ class CompetitionRegistrationDialog extends StatelessWidget {
                           );
                           if (success) {
                             if (Get.isRegistered<StudentCampusController>()) {
-                              Get.find<StudentCampusController>().loadFursaZoneData();
+                              final campusCtrl =
+                                  Get.find<StudentCampusController>();
+                              await campusCtrl.loadFursaZoneData(
+                                fetchStudentState: true,
+                                initialCompetitionId: competitionId,
+                              );
                             }
                             if (context.mounted) {
                               Navigator.pop(context);

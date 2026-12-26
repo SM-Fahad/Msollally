@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/const/appcolors.dart';
 import 'package:get/get.dart';
 import 'package:msollaally/core/common/widgets/custom_button.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
+import 'package:msollaally/routes/app_route.dart';
 
 import '../controller/cv_controller.dart';
 import '../widgets/cv_date_field.dart';
@@ -37,6 +40,8 @@ class CvScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _buildCvPlanNotices(),
+            _buildTemplateSelector(),
             _sectionTitle('Personal Details'),
             const SizedBox(height: 20),
             CvInputField(
@@ -526,6 +531,122 @@ class CvScreen extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCvPlanNotices() {
+    final planService = SubscriptionPlanService.instance;
+    return Obx(() {
+      if (!planService.isCvWatermarkEnabled) {
+        return const SizedBox.shrink();
+      }
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFF59E0B)),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.branding_watermark_outlined,
+              color: Color(0xFFB45309),
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Exported CV PDFs on your ${planService.planName.value} plan include a LinkYetu watermark.',
+                style: getTextStyle(
+                  fontSize: 12.5,
+                  color: const Color(0xFF92400E),
+                  height: 1.35,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Get.toNamed(AppRoute.studentupgrade),
+              child: Text(
+                'Upgrade',
+                style: getTextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFFB45309),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
+  Widget _buildTemplateSelector() {
+    final planService = SubscriptionPlanService.instance;
+    const templates = [
+      (id: 'classic', label: 'Classic', premium: false),
+      (id: 'modern_pro', label: 'Modern Pro', premium: true),
+      (id: 'executive_pro', label: 'Executive Pro', premium: true),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('CV Template'),
+          const SizedBox(height: 10),
+          Obx(() {
+            final hasPremium = planService.hasCvPremiumTemplates;
+            final current = controller.selectedTemplate.value;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: templates.map((tpl) {
+                final isSelected = current == tpl.id;
+                final isLocked = tpl.premium && !hasPremium;
+                return ChoiceChip(
+                  selected: isSelected,
+                  onSelected: (_) => controller.selectTemplate(
+                    tpl.id,
+                    isPremiumTemplate: tpl.premium,
+                  ),
+                  selectedColor: AppColors.primaryButtonColor.withValues(
+                    alpha: 0.14,
+                  ),
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isLocked) ...[
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          size: 14,
+                          color: Colors.amber,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        tpl.label,
+                        style: getTextStyle(
+                          fontSize: 12.5,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: isSelected
+                              ? AppColors.primaryButtonColor
+                              : Colors.black87,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            );
+          }),
         ],
       ),
     );

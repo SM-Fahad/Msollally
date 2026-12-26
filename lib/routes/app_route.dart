@@ -3,8 +3,7 @@ import 'package:msollaally/feature/auth/login/reset_password/screen/reset_otp_ve
 import 'package:msollaally/feature/auth/signup/account_opening/screens/account_login_activity.dart';
 import 'package:msollaally/feature/auth/login/reset_password/screen/reset_screen.dart';
 import 'package:msollaally/feature/auth/signup/account_opening/screens/basic_info.dart';
-import 'package:msollaally/feature/furza_zone/screen/fursa_zone_screen.dart';
-import 'package:msollaally/feature/furza_zone/student_quiz_competition/screen/main_screen/student_quiz_competition_screen.dart';
+import 'package:msollaally/feature/student/campus/campus_home/widgets/student_campus_fursa_zone/fursa_zone_screen/student_campus_fursa_zone.dart';
 import 'package:msollaally/feature/pro_partners/more/change_password/screen/pro_partners_change_password_screen.dart';
 import 'package:msollaally/feature/pro_partners/more/edit_name/screen/pro_partners_edit_name_screen.dart';
 import 'package:msollaally/feature/pro_partners/more/profile/edit_profile/screen/pro_partners_edit_profile_screen.dart';
@@ -60,7 +59,6 @@ import 'package:msollaally/feature/splash/splash.dart';
 import '../feature/chooseProfile/screen/choose_profile_screen.dart';
 import '../feature/recruiter/candidates/all_candidates/screen/all_candidates_screen.dart';
 import '../feature/recruiter/candidates/candidate_details/screen/candidate_details_screen.dart';
-import '../feature/student/create_task/screen/premium_payment_webview_screen.dart';
 import '../feature/student/ai_chat/screen/student_ai_chat_page.dart';
 import '../feature/student/ai_tips/screen/student_ai_tips_page.dart';
 import '../feature/student/campus/campus_union/screen/student_union.dart';
@@ -245,7 +243,6 @@ class AppRoute {
   //task
 
   static String studentCreateTask = "/student/home/createTask";
-  static String premiumPaymentWebview = "/student/home/premiumPaymentWebview";
   static String studentAllTaskList = "/student/home/allTaskList";
   static String studentEditTask = "/student/home/editTask";
   static String studentDetailsTask = "/student/home/detailsTask";
@@ -507,7 +504,6 @@ class AppRoute {
     //ai chat
     GetPage(name: studentAIChatpage, page: () => StudentAIChatPage()),
     GetPage(name: studentCreateTask, page: () => StudentCreateTaskPage()),
-    GetPage(name: premiumPaymentWebview, page: () => PremiumPaymentWebviewScreen()),
 
     //Create a Task
     GetPage(name: studentAllTaskList, page: () => StudentAllTaskList()),
@@ -593,8 +589,14 @@ class AppRoute {
       name: studentWellnessScreen,
       page: () => StudentWellnessScreen(),
     ),
-    GetPage(name: fursaZoneScreen, page: () => FursaZoneScreen()),
-    GetPage(name: studentQuizCompetition, page: () => StudentQuizCompetition()),
+    GetPage(
+      name: fursaZoneScreen,
+      page: () => const StudentCampusFursaZone(),
+    ),
+    GetPage(
+      name: studentQuizCompetition,
+      page: () => const StudentCampusFursaZone(),
+    ),
     GetPage(name: referralScreen, page: () => ReferralScreen()),
     GetPage(
       name: qualificationQuizScreen,

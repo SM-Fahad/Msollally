@@ -6,7 +6,9 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/services/end_points.dart';
+import 'package:msollaally/core/services/in_app_purchase_service.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/student/settings/model/student_settings_notification_model.dart';
 import 'package:msollaally/feature/student/settings/model/student_settings_subscription_model.dart';
 import 'package:msollaally/feature/student/settings/model/device_session_model.dart';
@@ -204,6 +206,7 @@ class StudentSettingsController extends GetxController {
             subTitle: subtitleWidget,
           ));
         }
+        await SubscriptionPlanService.instance.fetchCurrentSubscription();
       } else {
         debugPrint('Failed to fetch my subscription: ${response.statusCode}');
       }
@@ -215,6 +218,10 @@ class StudentSettingsController extends GetxController {
   }
 
   Future<void> cancelSubscription() async {
+    if (SubscriptionPlanService.instance.canManageInStore.value) {
+      await InAppPurchaseService.instance.openManageSubscriptions();
+      return;
+    }
     try {
       EasyLoading.show(status: 'Canceling subscription...');
       final sharedPrefHelper = SharedPreferenceHelper();

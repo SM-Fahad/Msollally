@@ -53,13 +53,33 @@ class ProPartnersInboxTile extends StatelessWidget {
           fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
         ),
       ),
-      subtitle: Text(
-        controller.lastMessage(room),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: hasUnread ? Colors.black87 : Colors.grey.shade600,
-        ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (room.gigContext != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 2),
+              child: Text(
+                'Gig: ${room.gigContext!.title} (${room.gigContext!.formattedPrice})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF2E7D32),
+                ),
+              ),
+            ),
+          Text(
+            controller.lastMessage(room),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: hasUnread ? Colors.black87 : Colors.grey.shade600,
+            ),
+          ),
+        ],
       ),
       trailing: hasUnread
           ? Container(
@@ -85,6 +105,8 @@ class ProPartnersInboxTile extends StatelessWidget {
             'chatId': room.id,
             'name': name,
             'isGroup': room.isGroup,
+            if (room.gigContext != null)
+              'gigContext': room.gigContext!.toJson(),
             'receiverIds': room.participants
                 .where((p) => p.user.id != controller.currentUserId.value)
                 .map((p) => p.user.id)

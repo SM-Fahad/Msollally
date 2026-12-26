@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:msollaally/core/utils/responsive.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/student/create_task/controller/student_create_task_controller.dart';
 import 'package:msollaally/feature/student/notification/widgets/custom_app_bar.dart';
 import 'package:msollaally/routes/app_route.dart';
@@ -56,6 +57,15 @@ class StudentAllTaskList extends StatelessWidget {
         highlightElevation: 0,
 
         onPressed: () {
+          final planService = SubscriptionPlanService.instance;
+          if (!planService.guardPermission(
+            allowed: planService.canCreateTasks,
+            featureKey: 'createTasks',
+            message:
+                'Your current plan does not allow creating tasks. Please upgrade to Premium.',
+          )) {
+            return;
+          }
           Get.toNamed(AppRoute.studentCreateTask);
         },
         child: Image.asset(IconsPath.plusIcon, color: Colors.white),

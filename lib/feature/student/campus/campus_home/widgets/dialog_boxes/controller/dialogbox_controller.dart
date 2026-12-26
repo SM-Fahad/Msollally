@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/feature/student/campus/campus_home/model/fursa_integration_models.dart';
 import 'package:msollaally/feature/student/campus/campus_home/service/fursa_service.dart';
 import 'package:msollaally/feature/student/profile/controller/student_profile_controller.dart';
 import 'package:msollaally/feature/student/campus/campus_home/controller/student_campus_controller.dart';
@@ -248,15 +249,24 @@ class DialogboxController extends GetxController {
 
   Future<bool> submitRegistration({int? competitionId}) async {
     try {
-      if (userRegistration.value == null) return false;
+      final targetCompId =
+          competitionId ??
+          (Get.isRegistered<StudentCampusController>()
+              ? Get.find<StudentCampusController>().activeCompetition?.id
+              : null);
+      if (targetCompId == null || targetCompId <= 0) {
+        EasyLoading.showError('No active competition selected.');
+        return false;
+      }
 
       EasyLoading.show(status: 'Registering...');
-      Get.put(FursaService());
-      final service = Get.find<FursaService>();
+      final service = Get.isRegistered<FursaService>()
+          ? Get.find<FursaService>()
+          : Get.put(FursaService());
 
       final success = await service.registerCompetition(
-        competitionId: competitionId ?? 2,
-        data: userRegistration.value!,
+        competitionId: targetCompId,
+        data: userRegistration.value,
       );
 
       EasyLoading.dismiss();
@@ -264,11 +274,14 @@ class DialogboxController extends GetxController {
         EasyLoading.showSuccess('Registration Successful!');
         return true;
       }
-      EasyLoading.showError('Registration Failed');
+      if (service.lastErrorMessage != null &&
+          service.lastErrorMessage!.isNotEmpty) {
+        EasyLoading.showError(service.lastErrorMessage!);
+      }
       return false;
     } catch (e) {
       EasyLoading.dismiss();
-      EasyLoading.showError('An error occurred');
+      EasyLoading.showError('An error occurred while registering.');
       return false;
     }
   }
@@ -379,6 +392,42 @@ class DialogboxController extends GetxController {
     clearControllers();
   }
 
+  void syncFromStudentState(
+    dynamic comp,
+    FursaStudentStateModel state,
+  ) {
+    final reg = state.registration;
+    if (!reg.isRegistered) {
+      resetAllData();
+      _autoFillRegistrationData();
+      if (comp != null) {
+        promoVideoLink.value = comp.promoVideoLink ?? '';
+        partnerInfoFileLink.value = comp.partnerInfoFileLink ?? '';
+        videoPoints.value = comp.videoPoints ?? 15;
+        brochurePoints.value = comp.brochurePoints ?? 15;
+      }
+      return;
+    }
+
+    registrationId.value = reg.registrationId ?? 0;
+    isRegistrationComplete.value = true;
+    isBrochureRead.value = reg.hasReadBrochure;
+    isQAChatComplete.value = reg.hasCompletedQnA;
+    isQuizComplete.value = reg.hasPassedQualification;
+
+    if (comp != null) {
+      promoVideoLink.value = comp.promoVideoLink ?? '';
+      partnerInfoFileLink.value = comp.partnerInfoFileLink ?? '';
+      videoPoints.value = comp.videoPoints ?? 15;
+      brochurePoints.value = comp.brochurePoints ?? 15;
+    }
+    minimumVideoWatchTime.value = 15;
+    minimumBrochureReadTime.value = 15;
+
+    participationScore.value = reg.totalCoins;
+    _autoFillRegistrationData();
+  }
+
   void syncRegistrationProgress(var comp, Map<String, dynamic>? progress) {
     if (comp == null || !comp.isRegistered || comp.registrationId == null) {
       resetAllData();
@@ -444,20 +493,24 @@ class DialogboxController extends GetxController {
 
         // Submit API
         final campusCtrl = Get.find<StudentCampusController>();
-        final compId = campusCtrl.competitionsList.isNotEmpty
-            ? campusCtrl.competitionsList.first.id
-            : 2;
-            
-        debugPrint('🔍 DEBUG: Triggering Brochure Progress Submit -> compId: $compId, timeSpent: ${minimumBrochureReadTime.value}s');
-        FursaService().recordLearningProgress(
-          competitionId: compId,
-          activityType: 'BROCHURE',
-          timeSpent: minimumBrochureReadTime.value,
-        ).then((success) {
-          if (success) {
-            campusCtrl.completeTask('brochure_task', null);
-          }
-        });
+        final compId = campusCtrl.activeCompetition?.id ??
+            (campusCtrl.competitionsList.isNotEmpty
+                ? campusCtrl.competitionsList.first.id
+                : 0);
+        if (compId <= 0) return;
+
+        FursaService()
+            .recordLearningProgress(
+              competitionId: compId,
+              activityType: 'BROCHURE_READ',
+              timeSpent: minimumBrochureReadTime.value,
+            )
+            .then((success) {
+              if (success) {
+                campusCtrl.completeTask('brochure_task', null);
+                campusCtrl.openCompetitionStudentState(compId);
+              }
+            });
       }
     });
   }
@@ -471,23 +524,27 @@ class DialogboxController extends GetxController {
         videoSecondsRemaining.value--;
       } else {
         _videoTimer?.cancel();
-        
+
         // Submit API
         final campusCtrl = Get.find<StudentCampusController>();
-        final compId = campusCtrl.competitionsList.isNotEmpty
-            ? campusCtrl.competitionsList.first.id
-            : 2;
-            
-        debugPrint('🔍 DEBUG: Triggering Video Progress Submit -> compId: $compId, timeSpent: ${minimumVideoWatchTime.value}s');
-        FursaService().recordLearningProgress(
-          competitionId: compId,
-          activityType: 'VIDEO',
-          timeSpent: minimumVideoWatchTime.value,
-        ).then((success) {
-          if (success) {
-            campusCtrl.completeTask('video_task', null);
-          }
-        });
+        final compId = campusCtrl.activeCompetition?.id ??
+            (campusCtrl.competitionsList.isNotEmpty
+                ? campusCtrl.competitionsList.first.id
+                : 0);
+        if (compId <= 0) return;
+
+        FursaService()
+            .recordLearningProgress(
+              competitionId: compId,
+              activityType: 'VIDEO_WATCHED',
+              timeSpent: minimumVideoWatchTime.value,
+            )
+            .then((success) {
+              if (success) {
+                campusCtrl.completeTask('video_task', null);
+                campusCtrl.openCompetitionStudentState(compId);
+              }
+            });
       }
     });
   }

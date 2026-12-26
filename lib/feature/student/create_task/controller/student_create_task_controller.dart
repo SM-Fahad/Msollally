@@ -7,8 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:logger_barta/logger_barta.dart';
 import 'package:msollaally/core/services/end_points.dart';
+import 'package:msollaally/core/services/in_app_purchase_service.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/student/create_task/model/student_create_task_list_model.dart';
 import 'package:msollaally/feature/student/create_task/model/student_create_task_upgrade_model.dart';
 import 'package:msollaally/feature/student/create_task/service/student_task_service.dart';
@@ -66,55 +67,57 @@ class StudentCreateTaskController extends GetxController {
       return;
     }
 
-    final planId = plan.id!;
-    final billingInterval = plan.selectedPrice.value?.billingInterval ?? 'monthly';
+    final selectedPrice = plan.selectedPrice.value;
+    if (selectedPrice == null) {
+      EasyLoading.showError('Please select a billing cycle');
+      return;
+    }
 
-    if (isUpgradeLoading.value) return;
+    if (isUpgradeLoading.value || InAppPurchaseService.instance.isPurchasing.value) {
+      return;
+    }
 
     try {
       isUpgradeLoading.value = true;
       upgradeErrorMessage.value = '';
 
-      final pref = SharedPreferenceHelper();
-      final token = await pref.getAccessToken();
-      if (token == null || token.isEmpty) {
-        EasyLoading.showError('Authentication token not found. Please log in.');
-        return;
-      }
-
-      final url = Urls.subscribeToPackage;
-      final response = await http.post(
-        Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          'Authorization': 'Bearer $token',
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'planId': planId,
-          'billingInterval': billingInterval,
-        }),
+      final purchased = await InAppPurchaseService.instance.purchasePlanPrice(
+        selectedPrice,
       );
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        final paymentUrl = body['payment_url'] ?? body['paymentUrl'];
-        if (paymentUrl == null || paymentUrl.toString().isEmpty) {
-          EasyLoading.showError('Payment URL not found in response');
-          return;
-        }
-
-        // Navigate to the custom premium webview screen
-        Get.toNamed(AppRoute.premiumPaymentWebview, arguments: paymentUrl.toString());
-      } else {
-        upgradeErrorMessage.value = response.body;
-        EasyLoading.showError('Failed to initiate subscription');
+      if (purchased) {
+        await fetchMySubscription();
       }
     } catch (e) {
       upgradeErrorMessage.value = _extractErrorMessage(e);
       EasyLoading.showError(upgradeErrorMessage.value);
     } finally {
       isUpgradeLoading.value = false;
+    }
+  }
+
+  Future<void> restoreStorePurchases() async {
+    final restored = await InAppPurchaseService.instance.restorePurchases();
+    if (restored) {
+      await fetchMySubscription();
+    }
+  }
+
+  Future<void> openStoreSubscriptionManagement() async {
+    final googleProductId =
+        getSelectedPlan()?.selectedPrice.value?.googleProductId;
+    await InAppPurchaseService.instance.openManageSubscriptions(
+      googleProductId: googleProductId,
+    );
+  }
+
+  Future<void> refreshUpgradeScreenState() async {
+    await fetchMySubscription();
+    if (!_hasLoadedSubscriptions || upgradeListItems.isEmpty) {
+      await fetchSubscriptionPackages(forceRefresh: true);
+    } else {
+      await InAppPurchaseService.instance.loadStorePricesForPlans(
+        upgradeListItems,
+      );
     }
   }
 
@@ -139,6 +142,7 @@ class StudentCreateTaskController extends GetxController {
       if (response.statusCode == 200 || response.statusCode == 201) {
         EasyLoading.showSuccess(body['message'] ?? 'Free trial claimed successfully!');
         await fetchMySubscription();
+        await SubscriptionPlanService.instance.fetchCurrentSubscription();
       } else {
         EasyLoading.showError(body['message'] ?? 'Failed to claim free trial');
       }
@@ -150,6 +154,10 @@ class StudentCreateTaskController extends GetxController {
   }
 
   Future<void> cancelSubscription() async {
+    if (SubscriptionPlanService.instance.canManageInStore.value) {
+      await openStoreSubscriptionManagement();
+      return;
+    }
     if (isUpgradeLoading.value) return;
     try {
       isUpgradeLoading.value = true;
@@ -171,6 +179,7 @@ class StudentCreateTaskController extends GetxController {
         EasyLoading.showSuccess(body['message'] ?? 'Subscription cancelled successfully.');
         currentPlanId.value = null;
         await fetchMySubscription();
+        await SubscriptionPlanService.instance.fetchCurrentSubscription();
       } else {
         EasyLoading.showError(body['message'] ?? 'Failed to cancel subscription');
       }
@@ -259,6 +268,7 @@ class StudentCreateTaskController extends GetxController {
 
         upgradeListItems.assignAll(plans);
         _hasLoadedSubscriptions = true;
+        await InAppPurchaseService.instance.loadStorePricesForPlans(plans);
         return;
       }
 
@@ -291,6 +301,7 @@ class StudentCreateTaskController extends GetxController {
         if (body['plan'] != null && body['plan']['id'] != null) {
           currentPlanId.value = body['plan']['id'] as int;
         }
+        await SubscriptionPlanService.instance.fetchCurrentSubscription();
       }
     } catch (e) {
       BartaLog.error("Error fetching current subscription: $e");

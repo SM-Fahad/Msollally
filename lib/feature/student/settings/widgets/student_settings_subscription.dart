@@ -4,6 +4,8 @@ import 'package:msollaally/core/utils/responsive.dart';
 
 import '../../../../core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/const/appcolors.dart';
+import 'package:msollaally/core/services/in_app_purchase_service.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import '../controller/student_settings_controller.dart';
 
 class StudentSettingsSubscription extends StatelessWidget {
@@ -128,75 +130,120 @@ class StudentSettingsSubscription extends StatelessWidget {
                     },
                   );
                 }),
-                GestureDetector(
-                  onTap: () {
-                    Get.dialog(
-                      AlertDialog(
-                        backgroundColor: isDark
-                            ? const Color(0xFF18181B)
-                            : Colors.white,
-                        title: Text(
-                          "Cancel Subscription",
-                          style: appTextStyleHeading1(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16.fontSize,
-                            color: isDark
-                                ? Colors.white
-                                : AppColors.black1F1F1F,
-                          ),
-                        ),
-                        content: Text(
-                          "Are you sure you want to cancel your active subscription?",
+                Obx(() {
+                  final planService = SubscriptionPlanService.instance;
+                  if (planService.canManageInStore.value) {
+                    return GestureDetector(
+                      onTap: () => InAppPurchaseService.instance
+                          .openManageSubscriptions(),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8.height),
+                        child: Text(
+                          "Manage Subscription",
                           style: appTextStyleHeading1(
                             fontSize: 14.fontSize,
-                            color: isDark
-                                ? Colors.white70
-                                : AppColors.black1F1F1F,
+                            letterSpacing: 0.2.fontSize,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.primaryButtonColor,
                           ),
                         ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Get.back(),
-                            child: Text(
-                              "No",
-                              style: appTextStyleHeading1(
-                                color: isDark
-                                    ? Colors.white70
-                                    : Colors.grey.shade700,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Get.back();
-                              controller.cancelSubscription();
-                            },
-                            child: Text(
-                              "Yes, Cancel",
-                              style: appTextStyleHeading1(
-                                color: AppColors.uiDangerColor,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     );
-                  },
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8.height),
-                    child: Text(
-                      "Cancel Subscription",
-                      style: appTextStyleHeading1(
-                        fontSize: 14.fontSize,
-                        letterSpacing: 0.2.fontSize,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.uiDangerColor,
+                  }
+
+                  if (!planService.isPremium.value &&
+                      !planService.isTrialActive.value) {
+                    return const SizedBox.shrink();
+                  }
+
+                  if (!planService.canPurchaseNewPlan.value &&
+                      !planService.autoRenew.value) {
+                    final untilText = planService.formattedPremiumUntil;
+                    return Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8.height),
+                      child: Text(
+                        untilText.isNotEmpty
+                            ? "Your Premium Plan is currently active until $untilText."
+                            : "Your Premium Plan is currently active.",
+                        style: appTextStyleHeading1(
+                          fontSize: 13.fontSize,
+                          fontWeight: FontWeight.w500,
+                          color: itemTitleColor,
+                        ),
+                      ),
+                    );
+                  }
+
+                  return GestureDetector(
+                    onTap: () {
+                      Get.dialog(
+                        AlertDialog(
+                          backgroundColor: isDark
+                              ? const Color(0xFF18181B)
+                              : Colors.white,
+                          title: Text(
+                            "Cancel Subscription",
+                            style: appTextStyleHeading1(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16.fontSize,
+                              color: isDark
+                                  ? Colors.white
+                                  : AppColors.black1F1F1F,
+                            ),
+                          ),
+                          content: Text(
+                            "Are you sure you want to cancel your active subscription?",
+                            style: appTextStyleHeading1(
+                              fontSize: 14.fontSize,
+                              color: isDark
+                                  ? Colors.white70
+                                  : AppColors.black1F1F1F,
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Get.back(),
+                              child: Text(
+                                "No",
+                                style: appTextStyleHeading1(
+                                  color: isDark
+                                      ? Colors.white70
+                                      : Colors.grey.shade700,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                Get.back();
+                                controller.cancelSubscription();
+                              },
+                              child: Text(
+                                "Yes, Cancel",
+                                style: appTextStyleHeading1(
+                                  color: AppColors.uiDangerColor,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8.height),
+                      child: Text(
+                        "Cancel Subscription",
+                        style: appTextStyleHeading1(
+                          fontSize: 14.fontSize,
+                          letterSpacing: 0.2.fontSize,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.uiDangerColor,
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                }),
               ],
             ),
           ),

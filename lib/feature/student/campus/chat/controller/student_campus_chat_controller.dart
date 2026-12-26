@@ -10,6 +10,7 @@ import 'package:msollaally/feature/student/campus/chat/model/student_chat_messag
 import 'package:msollaally/feature/student/campus/chat/model/student_chat_room_model.dart';
 import 'package:msollaally/feature/student/campus/chat/repository/student_chat_repository.dart';
 import 'package:msollaally/feature/student/campus/chat/service/chat_badge_service.dart';
+import 'package:msollaally/feature/student/career/gigs/model/gigs_model.dart';
 
 class StudentCampusChatController extends GetxController {
   static const Duration _chatRequestTimeout = Duration(seconds: 20);
@@ -37,7 +38,11 @@ class StudentCampusChatController extends GetxController {
   final selectedImagePath = ''.obs;
   final errorMessage = RxnString();
   final currentRoom = Rxn<StudentChatRoomModel>();
+  final initialGigContext = Rxn<GigChatContextModel>();
   final textController = TextEditingController();
+
+  GigChatContextModel? get activeGigContext =>
+      currentRoom.value?.gigContext ?? initialGigContext.value;
   final _markingReadMessageIds = <int>{};
   bool _isInitializing = false;
   bool _isTyping = false;
@@ -151,6 +156,11 @@ class StudentCampusChatController extends GetxController {
       typingUserIds.clear();
       errorMessage.value = null;
       currentRoom.value = null;
+      initialGigContext.value = args?['gigContext'] is Map
+          ? GigChatContextModel.fromJson(
+              Map<String, dynamic>.from(args!['gigContext'] as Map),
+            )
+          : null;
       chatId.value = null;
       _receiverIds = _extractReceiverIds(args);
       _chatName = (args?['chatName'] ?? args?['name'] ?? '').toString();
@@ -753,10 +763,11 @@ class StudentCampusChatController extends GetxController {
       return 'chat:$directChatId';
     }
 
+    final gigId = _parseInt(args?['gigId'] ?? args?['contextId']);
     final receiverIds = _extractReceiverIds(args)..sort();
     final name = (args?['chatName'] ?? args?['name'] ?? '').toString().trim();
     final groupFlag = args?['isGroup'] == true || receiverIds.length > 1;
-    return 'receivers:${receiverIds.join(',')}|group:$groupFlag|name:$name';
+    return 'receivers:${receiverIds.join(',')}|group:$groupFlag|name:$name|gig:${gigId ?? 0}';
   }
 
   String _extractErrorMessage(Object error) {

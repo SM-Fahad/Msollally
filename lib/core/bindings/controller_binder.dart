@@ -1,4 +1,6 @@
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/in_app_purchase_service.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 
 import '../../feature/navbar/controller/navbar_controller.dart';
 import '../../feature/navbar/model/navbar_item.dart';
@@ -9,6 +11,14 @@ class ControllerBinder extends Bindings {
   void dependencies() {
     // Splash Controller
     Get.put<SplashController>(SplashController(), permanent: true);
+    Get.put<SubscriptionPlanService>(
+      SubscriptionPlanService(),
+      permanent: true,
+    );
+    Get.put<InAppPurchaseService>(
+      InAppPurchaseService(),
+      permanent: true,
+    );
     //  Get.put<SessionController>(SessionController(), permanent: true);
 
     // Navbar Controllers for each profile

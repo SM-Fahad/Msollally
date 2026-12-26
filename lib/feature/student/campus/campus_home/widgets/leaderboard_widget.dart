@@ -12,6 +12,7 @@ class LeaderboardItemWidget extends StatelessWidget {
     required this.model,
     this.isCurrentUser = false,
   });
+
   Color _getBackgroundColor(int rank) {
     if (isCurrentUser) return AppColors.lavenderF3E8FF;
     switch (rank) {
@@ -40,11 +41,35 @@ class LeaderboardItemWidget extends StatelessWidget {
     }
   }
 
+  String _buildSubtitle() {
+    final parts = <String>[];
+    if (model.university != null && model.university!.isNotEmpty) {
+      parts.add(model.university!);
+    }
+    if (model.percentage != null) {
+      parts.add('${model.percentage!.toStringAsFixed(1)}%');
+    }
+    final formattedTime = model.formattedTimeTaken;
+    if (formattedTime.isNotEmpty) {
+      parts.add('⏱ $formattedTime');
+    }
+    if (parts.isNotEmpty) {
+      return parts.join(' • ');
+    }
+    if (model.streakDays != null) {
+      return '🔥 ${model.streakDays} day streak';
+    }
+    if (model.weeklyWins != null && model.weeklyWins!.isNotEmpty) {
+      return '${model.weeklyWins} weekly wins';
+    }
+    return 'Fursa Zone Participant';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
       decoration: BoxDecoration(
         color: _getBackgroundColor(model.rank),
         borderRadius: BorderRadius.circular(16),
@@ -54,7 +79,7 @@ class LeaderboardItemWidget extends StatelessWidget {
         children: [
           SizedBox(
             width: 30,
-            child: model.rank <= 3
+            child: model.rank >= 1 && model.rank <= 3
                 ? Image.asset(
                     model.rank == 1
                         ? IconsPath.firstposition
@@ -64,60 +89,85 @@ class LeaderboardItemWidget extends StatelessWidget {
                     height: 24,
                   )
                 : Text(
-                    "#${model.rank}",
+                    '#${model.rank}',
                     style: TextStyle(
-                      color: Colors.grey.shade500,
+                      color: Colors.grey.shade600,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
           ),
-
           const SizedBox(width: 8),
           Container(
-            width: 44,
-            height: 44,
-            decoration: const BoxDecoration(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                colors: [AppColors.violetC27AFF, AppColors.cornflowerBlue51A2FF],
+              gradient: const LinearGradient(
+                colors: [
+                  AppColors.violetC27AFF,
+                  AppColors.cornflowerBlue51A2FF,
+                ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
+              image: model.imageUrl.startsWith('http')
+                  ? DecorationImage(
+                      image: NetworkImage(model.imageUrl),
+                      fit: BoxFit.cover,
+                    )
+                  : null,
             ),
-            child: Center(child: Image.asset(model.emoji, width: 28)),
+            alignment: Alignment.center,
+            child: model.imageUrl.startsWith('http')
+                ? null
+                : (model.emoji.isNotEmpty && model.emoji.startsWith('assets/')
+                      ? Image.asset(model.emoji, width: 26)
+                      : Text(
+                          model.name.isNotEmpty
+                              ? model.name[0].toUpperCase()
+                              : 'S',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        )),
           ),
-
           const SizedBox(width: 12),
-          // Name and Streak info
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Text(
-                      isCurrentUser ? "You 🚀" : model.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        isCurrentUser ? '${model.name} (You) 🚀' : model.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     if (model.rank == 1)
-                      const Text(" 🔥", style: TextStyle(fontSize: 14)),
+                      const Text(' 🏆', style: TextStyle(fontSize: 14)),
                   ],
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
-                  model.streakDays != null
-                      ? "🔥 ${model.streakDays} day streak"
-                      : "${model.weeklyWins} weekly wins",
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                  _buildSubtitle(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
             decoration: BoxDecoration(
               color: isCurrentUser
                   ? AppColors.blueViolet9333EA
@@ -125,13 +175,9 @@ class LeaderboardItemWidget extends StatelessWidget {
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
-              model.rank <= 3 && !isCurrentUser
-                  ? "${model.points} pts"
-                  : isCurrentUser
-                  ? "${model.points} pts"
-                  : "${model.points}",
+              '${model.points} coins',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.bold,
                 color: isCurrentUser ? Colors.white : Colors.black87,
               ),

@@ -8,6 +8,7 @@ class MoreController extends GetxController {
   final isLoggingOut = false.obs;
 
   var options = <ProfileOption>[
+    ProfileOption(title: "Student Gigs"),
     ProfileOption(title: "Settings"),
     ProfileOption(title: "Session"),
     ProfileOption(title: "Edit Profile"),

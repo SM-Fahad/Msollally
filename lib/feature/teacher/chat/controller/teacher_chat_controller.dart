@@ -8,6 +8,7 @@ import 'package:msollaally/core/services/share_preferrance_helper.dart';
 import 'package:msollaally/core/utils/logging/logger.dart';
 import 'package:msollaally/feature/teacher/chat/model/teacher_chat_message_model.dart';
 import 'package:msollaally/feature/teacher/chat/model/teacher_chat_room_model.dart';
+import 'package:msollaally/feature/student/career/gigs/model/gigs_model.dart';
 import 'package:msollaally/feature/teacher/chat/repository/teacher_chat_repository.dart';
 
 class TeacherChatController extends GetxController
@@ -42,6 +43,10 @@ class TeacherChatController extends GetxController
   final selectedImagePath = ''.obs;
   final errorMessage = RxnString();
   final currentRoom = Rxn<TeacherChatRoomModel>();
+  final initialGigContext = Rxn<GigChatContextModel>();
+
+  GigChatContextModel? get activeGigContext =>
+      currentRoom.value?.gigContext ?? initialGigContext.value;
   final _markingReadMessageIds = <int>{};
   bool _isInitializing = false;
   bool _isTyping = false;
@@ -190,6 +195,11 @@ class TeacherChatController extends GetxController
       typingUserIds.clear();
       errorMessage.value = null;
       currentRoom.value = null;
+      initialGigContext.value = args?['gigContext'] is Map
+          ? GigChatContextModel.fromJson(
+              Map<String, dynamic>.from(args!['gigContext'] as Map),
+            )
+          : null;
       chatId.value = null;
       _receiverIds = _extractReceiverIds(args);
       _chatName = (args?['chatName'] ?? args?['name'] ?? '').toString();
@@ -751,10 +761,11 @@ class TeacherChatController extends GetxController
       return 'chat:$directChatId';
     }
 
+    final gigId = _parseInt(args?['gigId'] ?? args?['contextId']);
     final receiverIds = _extractReceiverIds(args)..sort();
     final name = (args?['chatName'] ?? args?['name'] ?? '').toString().trim();
     final groupFlag = args?['isGroup'] == true || receiverIds.length > 1;
-    return 'receivers:${receiverIds.join(',')}|group:$groupFlag|name:$name';
+    return 'receivers:${receiverIds.join(',')}|group:$groupFlag|name:$name|gig:${gigId ?? 0}';
   }
 
   String _extractErrorMessage(Object error) {

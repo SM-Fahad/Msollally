@@ -8,6 +8,7 @@ import 'package:msollaally/feature/teacher/chat/model/teacher_chat_message_model
 import 'package:msollaally/feature/teacher/chat/widget/build_image_message.dart';
 import 'package:msollaally/feature/teacher/chat/widget/build_message.dart';
 import 'package:msollaally/feature/teacher/chat/widget/message_input_field.dart';
+import 'package:msollaally/feature/student/career/gigs/widgets/gig_chat_context_banner.dart';
 
 class TeacherChatScreen extends StatelessWidget {
   factory TeacherChatScreen({Key? key}) {
@@ -88,6 +89,11 @@ class TeacherChatScreen extends StatelessWidget {
         ),
         body: Column(
           children: [
+            Obx(
+              () => GigChatContextBanner(
+                gigContext: controller.activeGigContext,
+              ),
+            ),
             Obx(() {
               final error = controller.errorMessage.value;
               if (error == null || error.isEmpty) {

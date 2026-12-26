@@ -1,72 +1,77 @@
 import 'package:flutter/material.dart';
 import 'package:msollaally/core/const/appcolors.dart';
-import 'package:msollaally/routes/app_route.dart';
-import 'controller/dialogbox_controller.dart';
-import 'package:get/get.dart';
 
 class QuizResultsDialog extends StatelessWidget {
   final int correctAnswers;
   final int totalQuestions;
   final int timeLimit;
+  final double? serverPercentage;
+  final bool? serverQualified;
+  final int? coinsEarned;
+  final String quizType;
+  final VoidCallback? onClose;
 
   const QuizResultsDialog({
     super.key,
     required this.correctAnswers,
     required this.totalQuestions,
     required this.timeLimit,
+    this.serverPercentage,
+    this.serverQualified,
+    this.coinsEarned,
+    this.quizType = 'QUALIFICATION',
+    this.onClose,
   });
+
+  String _formatDuration(int seconds) {
+    if (seconds <= 0) return '--';
+    final mins = seconds ~/ 60;
+    final secs = seconds % 60;
+    return mins > 0 ? '${mins}m ${secs}s' : '${secs}s';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final controller = Get.isRegistered<DialogboxController>()
-        ? Get.find<DialogboxController>()
-        : Get.put(DialogboxController());
-    final double score = (correctAnswers / totalQuestions) * 100;
-    final bool qualified = score >= 70;
-
-    final quizData = QuizData(
-      totalQuestions: totalQuestions,
-      correctAnswers: correctAnswers,
-      timeLimit: timeLimit,
-      passPercentage: 70,
-      answers: [],
-      score: score,
-      qualified: qualified,
-    );
-    controller.setQuizData(quizData);
+    final double score =
+        serverPercentage ??
+        (totalQuestions > 0 ? (correctAnswers / totalQuestions) * 100 : 0.0);
+    final bool isWeeklyFinal = quizType.toUpperCase() == 'WEEKLY_FINAL';
+    final bool qualified = serverQualified ?? (score >= 70);
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: Container(
         constraints: const BoxConstraints(maxWidth: 400),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              "Quiz Results",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 16),
             Text(
-              "${score.toStringAsFixed(1)}%",
+              isWeeklyFinal ? 'Weekly Final Results' : 'Qualification Results',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${score.toStringAsFixed(1)}%',
               style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: qualified ? Colors.green : Colors.red,
+                fontSize: 30,
+                fontWeight: FontWeight.w800,
+                color: (isWeeklyFinal || qualified)
+                    ? AppColors.seaGreen16A34A
+                    : Colors.red.shade600,
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: qualified
+                color: (isWeeklyFinal || qualified)
                     ? AppColors.honeydewF0FDF4
                     : AppColors.seaShellFFF7ED,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                  color: qualified
+                  color: (isWeeklyFinal || qualified)
                       ? AppColors.gainsboroD1FAE5
                       : AppColors.navajoWhiteFFD6A7,
                 ),
@@ -74,24 +79,30 @@ class QuizResultsDialog extends StatelessWidget {
               child: Column(
                 children: [
                   Text(
-                    qualified ? "Congratulations!" : "Keep Practicing!",
+                    isWeeklyFinal
+                        ? 'Final Attempt Recorded!'
+                        : (qualified
+                              ? 'Congratulations! You Qualified!'
+                              : 'Attempt Completed'),
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.bold,
-                      color: qualified
+                      color: (isWeeklyFinal || qualified)
                           ? AppColors.teal059669
                           : AppColors.orangeRedEA580C,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Text(
-                    qualified
-                        ? "You qualified for the finals! Your participation score: ${controller.participationScore.value} points"
-                        : "You need 70% to qualify. Review the video and brochure materials and try again next week.",
+                    isWeeklyFinal
+                        ? 'Check the Weekly Final Leaderboard to track your rank and time-based tie-breaker.'
+                        : (qualified
+                              ? 'You have qualified for the Weekly Final round!'
+                              : 'Qualification Quiz is 1 attempt per cycle. You can still study materials during Post-Qualification Prep.'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 14,
-                      color: qualified
+                      fontSize: 13,
+                      color: (isWeeklyFinal || qualified)
                           ? AppColors.teal047857
                           : AppColors.saddleBrown9A3412,
                     ),
@@ -99,54 +110,62 @@ class QuizResultsDialog extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: AppColors.pinkFFC9C9.withValues(alpha: .2),
+                color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.pinkFFC9C9),
+                border: Border.all(color: Colors.grey.shade200),
               ),
               child: Column(
                 children: [
+                  if (totalQuestions > 0) ...[
+                    _buildStatRow(
+                      'Correct Answers:',
+                      '$correctAnswers / $totalQuestions',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (coinsEarned != null) ...[
+                    _buildStatRow('Coins Earned:', '+$coinsEarned coins'),
+                    const SizedBox(height: 8),
+                  ],
                   _buildStatRow(
-                    "Correct Answers:",
-                    "$correctAnswers / $totalQuestions",
+                    'Official Server Time:',
+                    _formatDuration(timeLimit),
                   ),
-                  const SizedBox(height: 12),
-                  _buildStatRow(
-                    "Pass Mark:",
-                    "70% (${(totalQuestions * 0.7).toStringAsFixed(0)}/$totalQuestions)",
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        "Status:",
-                        style: TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
+                  if (!isWeeklyFinal) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Status:',
+                          style: TextStyle(fontWeight: FontWeight.w500),
                         ),
-                        decoration: BoxDecoration(
-                          color: qualified ? Colors.green : Colors.red,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          qualified ? "QUALIFIED" : "NOT QUALIFIED",
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: qualified ? Colors.green : Colors.red,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            qualified ? 'QUALIFIED' : 'NOT QUALIFIED',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -155,18 +174,19 @@ class QuizResultsDialog extends StatelessWidget {
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: () {
-                  Get.offNamed(AppRoute.studentCampus);
+                  Navigator.pop(context);
+                  onClose?.call();
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.black020617,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 child: const Text(
-                  "Close",
+                  'Return to Fursa Zone',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -183,11 +203,11 @@ class QuizResultsDialog extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
         ),
         Text(
           value,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold),
         ),
       ],
     );

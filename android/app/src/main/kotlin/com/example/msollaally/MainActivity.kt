@@ -20,11 +20,13 @@ import java.net.URLConnection
 class MainActivity : FlutterActivity() {
     companion object {
         private const val DOWNLOADS_CHANNEL = "msollaally/downloads"
+        private const val IAP_CHANNEL = "msollaally/iap"
         private const val STORAGE_PERMISSION_REQUEST_CODE = 1107
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingPermissionCall: MethodCall? = null
+    private var playBillingHandler: PlayBillingHandler? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -38,6 +40,20 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val iapChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            IAP_CHANNEL
+        )
+        val billingHandler = PlayBillingHandler(this, iapChannel)
+        playBillingHandler = billingHandler
+        iapChannel.setMethodCallHandler(billingHandler)
+    }
+
+    override fun onDestroy() {
+        playBillingHandler?.dispose()
+        playBillingHandler = null
+        super.onDestroy()
     }
 
     private fun handleSaveToDownloads(call: MethodCall, result: MethodChannel.Result) {

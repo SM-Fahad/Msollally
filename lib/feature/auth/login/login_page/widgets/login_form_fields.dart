@@ -27,6 +27,7 @@ class LoginFormFields extends StatelessWidget {
         ),
         SizedBox(height: 8.h),
         IntlPhoneField(
+          controller: loginController.phoneController,
           decoration: InputDecoration(
             enabledBorder: OutlineInputBorder(
               borderSide: const BorderSide(color: AppColors.primaryButtonColor),
@@ -37,9 +38,15 @@ class LoginFormFields extends StatelessWidget {
               borderRadius: BorderRadius.circular(12.r),
             ),
           ),
-          initialCountryCode: 'BD',
+          initialCountryCode: 'TZ',
           onChanged: (phone) {
             loginController.setPhoneNumber(phone.completeNumber);
+          },
+          onCountryChanged: (country) {
+            final digits = loginController.phoneController.text.trim();
+            if (digits.isNotEmpty) {
+              loginController.setPhoneNumber('+${country.dialCode}$digits');
+            }
           },
         ),
         SizedBox(height: 8.h),

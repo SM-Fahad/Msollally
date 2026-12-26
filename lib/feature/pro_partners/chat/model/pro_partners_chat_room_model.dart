@@ -1,3 +1,5 @@
+import 'package:msollaally/feature/student/career/gigs/model/gigs_model.dart';
+
 class ProPartnersChatUserModel {
   final int id;
   final String username;
@@ -51,6 +53,9 @@ class ProPartnersChatRoomModel {
   final String type;
   final String name;
   final List<ProPartnersChatParticipantModel> participants;
+  final String? contextType;
+  final int? contextId;
+  final GigChatContextModel? gigContext;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -59,22 +64,33 @@ class ProPartnersChatRoomModel {
     required this.type,
     required this.name,
     required this.participants,
+    this.contextType,
+    this.contextId,
+    this.gigContext,
     required this.createdAt,
     required this.updatedAt,
   });
 
   bool get isGroup => type.toLowerCase() == 'group';
+  bool get isGigChat =>
+      (contextType?.toLowerCase() == 'gig') || gigContext != null;
 
   factory ProPartnersChatRoomModel.fromJson(Map<String, dynamic> json) {
     final participants = _asList(
       json['participants'],
     ).map(ProPartnersChatParticipantModel.fromJson).toList();
+    final rawGigCtx = json['gigContext'];
 
     return ProPartnersChatRoomModel(
       id: _asInt(json['id']),
       type: _asString(json['type'], fallback: 'direct'),
       name: _asString(json['name']),
       participants: participants,
+      contextType: json['contextType']?.toString(),
+      contextId: _asNullableInt(json['contextId']),
+      gigContext: rawGigCtx is Map
+          ? GigChatContextModel.fromJson(Map<String, dynamic>.from(rawGigCtx))
+          : null,
       createdAt: _parseDateTime(json['createdAt']),
       updatedAt: _parseDateTime(json['updatedAt']),
     );

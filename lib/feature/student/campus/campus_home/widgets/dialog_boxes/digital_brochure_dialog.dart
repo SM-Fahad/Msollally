@@ -1,12 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:msollaally/core/const/appcolors.dart';
-import 'controller/dialogbox_controller.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/const/appcolors.dart';
+import 'package:msollaally/feature/student/campus/campus_home/controller/student_campus_controller.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+import 'controller/dialogbox_controller.dart';
+import 'fursa_content_social_bar.dart';
 
 class DigitalBrochureDialog extends StatefulWidget {
+  final int? competitionId;
+  final String? competitionName;
   final String? brochureUrl;
-  const DigitalBrochureDialog({super.key, this.brochureUrl});
+
+  const DigitalBrochureDialog({
+    super.key,
+    this.competitionId,
+    this.competitionName,
+    this.brochureUrl,
+  });
 
   @override
   State<DigitalBrochureDialog> createState() => _DigitalBrochureDialogState();
@@ -37,34 +47,50 @@ class _DigitalBrochureDialogState extends State<DigitalBrochureDialog> {
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<DialogboxController>();
+    final campusCtrl = Get.isRegistered<StudentCampusController>()
+        ? Get.find<StudentCampusController>()
+        : null;
+    final compId =
+        widget.competitionId ?? campusCtrl?.activeCompetition?.id ?? 0;
+    final compTitle =
+        widget.competitionName ??
+        campusCtrl?.activeCompetition?.competitionName ??
+        'Fursa Zone';
     final url = widget.brochureUrl ?? controller.partnerInfoFileLink.value;
+    final isZeroPts =
+        campusCtrl?.activeStudentState.value?.isPostQualificationNonQualifier ==
+        true;
 
     return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Container(
-        height: MediaQuery.of(context).size.height * 0.8,
+        height: MediaQuery.of(context).size.height * 0.84,
         constraints: const BoxConstraints(maxWidth: 450),
-        padding: const EdgeInsets.only(
-          top: 16,
-          right: 12,
-          bottom: 12,
-          left: 12,
-        ),
+        padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: Colors.grey.shade300, width: 1),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildHeader(context, controller),
-            const SizedBox(height: 16),
+            _buildHeader(context, controller, isZeroPts),
+            const SizedBox(height: 12),
             _buildReadingProgress(controller),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             Expanded(child: _buildMainContent(url)),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
+            if (compId > 0) ...[
+              FursaContentSocialBar(
+                competitionId: compId,
+                competitionTitle: compTitle,
+                targetType: 'BROCHURE',
+                mediaUrl: url,
+              ),
+              const SizedBox(height: 8),
+            ],
             _buildTimerFooter(controller),
           ],
         ),
@@ -72,7 +98,11 @@ class _DigitalBrochureDialogState extends State<DigitalBrochureDialog> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, DialogboxController controller) {
+  Widget _buildHeader(
+    BuildContext context,
+    DialogboxController controller,
+    bool isZeroPts,
+  ) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -82,13 +112,15 @@ class _DigitalBrochureDialogState extends State<DigitalBrochureDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                "Digital Brochure",
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                'Digital Brochure',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
-                "Read the complete brochure to earn ${controller.brochurePoints.value} points and learn about loan products",
-                style: const TextStyle(color: Colors.grey, fontSize: 13),
+                isZeroPts
+                    ? 'Post-Qualification Study Mode (0 points)'
+                    : 'Read the brochure to earn ${controller.brochurePoints.value} points',
+                style: const TextStyle(color: Colors.grey, fontSize: 12.5),
               ),
             ],
           ),
@@ -110,27 +142,32 @@ class _DigitalBrochureDialogState extends State<DigitalBrochureDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          "Reading Progress",
-          style: TextStyle(color: Colors.grey, fontSize: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Reading Progress',
+              style: TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+            if (_isPdfLoaded)
+              Text(
+                'Page $_currentPage of $_pageCount',
+                style: const TextStyle(
+                  color: Colors.black54,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: progress,
             backgroundColor: Colors.grey.shade300,
-            color: AppColors.black0D0D1D,
-            minHeight: 8,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          "Read for at least ${controller.formatTime(controller.minimumBrochureReadTime.value)} and scroll to 80% to earn points",
-          style: const TextStyle(
-            color: Colors.deepOrange,
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
+            color: AppColors.blueViolet9333EA,
+            minHeight: 7,
           ),
         ),
       ],
@@ -153,15 +190,19 @@ class _DigitalBrochureDialogState extends State<DigitalBrochureDialog> {
           url,
           controller: _pdfViewerController,
           onDocumentLoaded: (PdfDocumentLoadedDetails details) {
-            setState(() {
-              _isPdfLoaded = true;
-              _pageCount = details.document.pages.count;
-            });
+            if (mounted) {
+              setState(() {
+                _isPdfLoaded = true;
+                _pageCount = details.document.pages.count;
+              });
+            }
           },
           onPageChanged: (PdfPageChangedDetails details) {
-            setState(() {
-              _currentPage = details.newPageNumber;
-            });
+            if (mounted) {
+              setState(() {
+                _currentPage = details.newPageNumber;
+              });
+            }
           },
         ),
       ),
@@ -170,24 +211,34 @@ class _DigitalBrochureDialogState extends State<DigitalBrochureDialog> {
 
   Widget _buildTimerFooter(DialogboxController controller) {
     return Obx(() {
-      final String timeStr = controller.formatTime(controller.brochureSecondsLeft.value);
+      final remaining = controller.brochureSecondsLeft.value;
+      final String timeStr = controller.formatTime(remaining);
       return Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
         decoration: BoxDecoration(
           color: AppColors.ghostWhiteFAF5FF,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.circle, color: Colors.orange, size: 8),
-            const SizedBox(width: 8),
-            const Icon(Icons.timer_outlined, size: 18, color: Colors.black54),
-            const SizedBox(width: 4),
+            Icon(
+              remaining == 0 ? Icons.check_circle : Icons.timer_outlined,
+              size: 18,
+              color: remaining == 0
+                  ? AppColors.seaGreen16A34A
+                  : Colors.deepOrange,
+            ),
+            const SizedBox(width: 6),
             Text(
-              'Keep reading... $timeStr remaining',
-              style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
+              remaining == 0
+                  ? 'Brochure reading recorded ✓'
+                  : 'Keep reading... $timeStr remaining',
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13.5,
+              ),
             ),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:msollaally/feature/pro_partners/chat/widgets/campus_chat_error_b
 import 'package:msollaally/feature/pro_partners/chat/widgets/campus_chat_message_list.dart';
 import 'package:msollaally/feature/pro_partners/chat/widgets/chat_app_bar.dart';
 import 'package:msollaally/feature/pro_partners/chat/widgets/chat_input_field.dart';
+import 'package:msollaally/feature/student/career/gigs/widgets/gig_chat_context_banner.dart';
 
 class ProPartnersChatScreen extends StatelessWidget {
   final String controllerTag;
@@ -68,6 +69,11 @@ class ProPartnersChatScreen extends StatelessWidget {
           appBar: CampusChatAppBar(controller: controller),
           body: Column(
             children: [
+              Obx(
+                () => GigChatContextBanner(
+                  gigContext: controller.activeGigContext,
+                ),
+              ),
               CampusChatErrorBanner(controller: controller),
               CampusChatMessageList(
                 controller: controller,

@@ -43,6 +43,7 @@ class RecruiterMoreController extends GetxController {
   String? get referCode => me.value?.referCode;
 
   var options = <RecruiterProfileOptions>[
+    RecruiterProfileOptions(title: "Student Gigs"),
     RecruiterProfileOptions(title: "Settings"),
     RecruiterProfileOptions(title: "Help & Support"),
     RecruiterProfileOptions(title: "Send Feedback"),

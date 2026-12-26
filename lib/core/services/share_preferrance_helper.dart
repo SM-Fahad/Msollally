@@ -11,6 +11,7 @@ class SharedPreferenceHelper {
   static const String _refreshTokenKey = 'refresh_token';
   static const String _userIdKey = 'user_id';
   static const String _isCrKey = 'is_cr';
+  static const String _revokedSessionBannerKey = 'revoked_session_banner';
 
   //  Role
 
@@ -147,6 +148,21 @@ class SharedPreferenceHelper {
     await prefs.remove(_refreshTokenKey);
     await prefs.remove(_userIdKey);
     await prefs.remove(_isCrKey);
+  }
+
+  Future<void> saveRevokedSessionBanner(String message) async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_revokedSessionBannerKey, message);
+  }
+
+  Future<String?> getRevokedSessionBanner() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_revokedSessionBannerKey);
+  }
+
+  Future<void> clearRevokedSessionBanner() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_revokedSessionBannerKey);
   }
 
   // Future<void> clearAll() async {

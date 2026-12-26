@@ -1,14 +1,11 @@
 // ignore_for_file: library_prefixes, depend_on_referenced_packages
 
 import 'dart:async';
-import 'package:msollaally/core/const/appcolors.dart';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:get/get.dart' as GetX;
 import 'package:http/http.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:msollaally/core/services/plan_upgrade_prompt_service.dart';
 
 import '../models/response_data.dart';
 
@@ -276,14 +273,32 @@ class NetworkCaller {
                 'Session expired. Please login again.')
           : 'Session expired. Please login again.';
 
-      // Global session expiry: clear tokens and redirect to login
-      _handleSessionExpired(msg.toString());
+      // Global session expiry / revocation: clear tokens (preserving deviceId) and redirect to login
+      _handleSessionExpired(
+        msg.toString(),
+        requestPath: response.request?.url.path ?? '',
+      );
 
       return ResponseData(
         isSuccess: false,
         statusCode: response.statusCode,
         responseData: decodedResponse,
         errorMessage: msg.toString(),
+      );
+    } else if (response.statusCode == 403) {
+      if (decodedResponse is Map) {
+        PlanUpgradePromptService.handleForbiddenPayload(
+          Map<String, dynamic>.from(decodedResponse),
+        );
+      }
+      final msg = decodedResponse is Map
+          ? (decodedResponse['message'] ?? 'Access denied').toString()
+          : 'Access denied';
+      return ResponseData(
+        isSuccess: false,
+        statusCode: response.statusCode,
+        responseData: decodedResponse,
+        errorMessage: msg,
       );
     } else if (response.statusCode == 500) {
       return ResponseData(
@@ -319,8 +334,10 @@ class NetworkCaller {
     final lower = message.toLowerCase();
     return lower.contains('invalid session') ||
         lower.contains('session expired') ||
+        lower.contains('session has been revoked') ||
         lower.contains('session invalid') ||
         lower.contains('please login') ||
+        lower.contains('please log in') ||
         lower.contains('token expired') ||
         lower.contains('token invalid') ||
         lower.contains('jwt expired') ||
@@ -362,27 +379,12 @@ class NetworkCaller {
     }
   }
 
-  void _handleSessionExpired(String message) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-
-    EasyLoading.dismiss();
-    EasyLoading.instance
-      ..backgroundColor =
-          AppColors.firebrickC0392B
-      ..textColor =
-          AppColors.buttonColorOnboarding
-      ..indicatorColor = AppColors.buttonColorOnboarding
-      ..loadingStyle = EasyLoadingStyle.custom;
-
-    EasyLoading.showToast(
-      '⚠️  Session expired. Please login again.',
-      duration: const Duration(seconds: 3),
-      toastPosition: EasyLoadingToastPosition.top,
-      maskType: EasyLoadingMaskType.none,
+  void _handleSessionExpired(String message, {String requestPath = ''}) {
+    unawaited(
+      PlanUpgradePromptService.handleUnauthorizedPayload(
+        requestPath: requestPath,
+        message: message,
+      ),
     );
-
-    await Future.delayed(const Duration(milliseconds: 800));
-    GetX.Get.offAllNamed('/auth/login');
   }
 }

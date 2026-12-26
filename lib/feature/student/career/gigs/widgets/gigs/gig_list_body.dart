@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:msollaally/core/utils/responsive.dart';
 import 'package:get/get.dart';
 import 'package:msollaally/core/common/styles/global_text_style.dart';
-
 import 'package:msollaally/core/common/widgets/shimmer_loading.dart';
+import 'package:msollaally/core/services/user_role_service.dart';
 
 import '../../controller/gigs_controller.dart';
 import 'gig_card.dart';
@@ -123,8 +123,10 @@ class _GigEmptyState extends StatelessWidget {
           SizedBox(height: 8.height),
           Text(
             isMyGigs
-                ? 'Tap [+ Post New Gig] to start offering your services!'
-                : 'Be the first to create a gig!',
+                ? 'Tap [+ Post Gig] to start offering your services!'
+                : (UserRoleService.isStudent
+                      ? 'Be the first to create a gig!'
+                      : 'Check back soon for new student services!'),
             style: getTextStyle(fontSize: 14.fontSize, color: Colors.grey.shade400),
           ),
         ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/student/career/find_jobs/controller/jobs.controller.dart';
 import 'package:msollaally/feature/student/career/my_career/controller/my_career_controller.dart';
 
@@ -27,6 +28,7 @@ class CvController extends GetxController {
   final phoneValue = ''.obs;
   final selectedSex = 'male'.obs;
   final selectedMaritalStatus = 'single'.obs;
+  final selectedTemplate = 'classic'.obs;
   final isLoading = false.obs;
   final isFetchingCvs = false.obs;
 
@@ -278,7 +280,31 @@ class CvController extends GetxController {
     }
   }
 
+  void selectTemplate(String templateId, {bool isPremiumTemplate = false}) {
+    if (isPremiumTemplate) {
+      final planService = SubscriptionPlanService.instance;
+      final allowed = planService.guardPermission(
+        allowed: planService.hasCvPremiumTemplates,
+        featureKey: 'cvPremiumTemplates',
+        message:
+            'Premium CV templates are locked on your current plan. Upgrade to Premium to unlock all CV designs.',
+      );
+      if (!allowed) return;
+    }
+    selectedTemplate.value = templateId;
+  }
+
   Future<void> createCv() async {
+    final planService = SubscriptionPlanService.instance;
+    if (!planService.guardPermission(
+      allowed: planService.canCreateAndDownloadCv,
+      featureKey: 'createAndDownloadCV',
+      message:
+          'Your current plan does not allow creating or exporting CVs. Please upgrade to Premium.',
+    )) {
+      return;
+    }
+
     final cv = _buildCvModel();
     if (cv.firstName == null || cv.lastName == null) {
       EasyLoading.showError('First name and last name are required.');

@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/common/widgets/more_heading_profile.dart';
 import 'package:msollaally/core/common/widgets/more_option_tile.dart';
+import 'package:msollaally/feature/student/career/gigs/screen/gigs_screen.dart';
 import 'package:msollaally/feature/teacher/more/controller/more_controller.dart';
 import 'package:msollaally/feature/teacher/more/settings/screen/teacher_settings_screen.dart';
 import 'package:msollaally/feature/teacher/profile/controller/teacher_profile_controller.dart';
@@ -60,6 +61,12 @@ class TeacherMoreScreen extends StatelessWidget {
                         (option) => MoreOptionTile(
                           title: option.title,
                           onTap: () {
+                            if (option.title == 'Student Gigs') {
+                              Get.to(
+                                () => const GigScreen(showBackButton: true),
+                              );
+                              return;
+                            }
                             if (option.title == 'Logout') {
                               _showLogoutDialog();
                               return;

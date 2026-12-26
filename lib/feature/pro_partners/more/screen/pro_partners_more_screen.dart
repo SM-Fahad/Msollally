@@ -5,6 +5,7 @@ import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/const/icons_path.dart';
 import 'package:msollaally/feature/pro_partners/more/controller/pro_partners_more_controller.dart';
 import 'package:msollaally/feature/pro_partners/more/widgets/pro_partners_more_menu_tile.dart';
+import 'package:msollaally/feature/student/career/gigs/screen/gigs_screen.dart';
 import 'package:msollaally/feature/student/notification/widgets/custom_app_bar.dart';
 import 'package:msollaally/routes/app_route.dart';
 
@@ -148,6 +149,13 @@ class ProPartnersMoreScreen extends StatelessWidget {
                               title: option.title,
                               onTap: () {
                                 switch (option.title) {
+                                  case 'Student Gigs':
+                                    Get.to(
+                                      () => const GigScreen(
+                                        showBackButton: true,
+                                      ),
+                                    );
+                                    break;
                                   case 'Settings':
                                     Get.toNamed(AppRoute.proPartnersSettings);
                                     break;

@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
-import 'package:msollaally/routes/app_route.dart';
 import 'package:msollaally/feature/student/campus/campus_home/controller/student_campus_controller.dart';
+import 'package:msollaally/routes/app_route.dart';
 
 class QuizInfoDialog extends StatelessWidget {
   const QuizInfoDialog({super.key});
@@ -10,9 +9,7 @@ class QuizInfoDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<StudentCampusController>();
-    final comp = controller.competitionsList.isNotEmpty
-        ? controller.competitionsList.first
-        : null;
+    final comp = controller.activeCompetition;
 
     final passMark = comp?.qualificationPassMark ?? 70;
     final questionsCount = comp?.qualificationQuizQuestionsCount ?? 25;
@@ -24,8 +21,10 @@ class QuizInfoDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       elevation: 0,
       backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
       child: Container(
-        padding: const EdgeInsets.all(24),
+        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
@@ -37,22 +36,26 @@ class QuizInfoDialog extends StatelessWidget {
             ),
           ],
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildHeader(context),
-            const SizedBox(height: 24),
-            _buildQuizInfoBox(
-              questionsCount,
-              timeLimit,
-              passMark,
-              requiredCorrect,
-            ),
-            const SizedBox(height: 20),
-            _buildRequirementsBox(topLimit, passMark),
-            const SizedBox(height: 28),
-            _buildFooterButtons(context),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildHeader(context),
+              const SizedBox(height: 16),
+              _buildAntiCheatWarning(),
+              const SizedBox(height: 16),
+              _buildQuizInfoBox(
+                questionsCount,
+                timeLimit,
+                passMark,
+                requiredCorrect,
+              ),
+              const SizedBox(height: 16),
+              _buildRequirementsBox(topLimit, passMark),
+              const SizedBox(height: 22),
+              _buildFooterButtons(context, comp?.id ?? 0),
+            ],
+          ),
         ),
       ),
     );
@@ -63,7 +66,7 @@ class QuizInfoDialog extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(11),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               colors: [Color(0xFF3B82F6), Color(0xFF2563EB)],
@@ -75,29 +78,29 @@ class QuizInfoDialog extends StatelessWidget {
           child: const Icon(
             Icons.assignment_outlined,
             color: Colors.white,
-            size: 28,
+            size: 26,
           ),
         ),
-        const SizedBox(width: 16),
-        Expanded(
+        const SizedBox(width: 14),
+        const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                "Qualification Quiz",
-                style: const TextStyle(
-                  fontSize: 20,
+                'Qualification Quiz',
+                style: TextStyle(
+                  fontSize: 19,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1E293B),
                 ),
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: 3),
               Text(
-                "Stage 2 of the Competition",
-                style: const TextStyle(
-                  fontSize: 14,
+                'Server-Timed • 1 Attempt Only',
+                style: TextStyle(
+                  fontSize: 13,
                   color: Color(0xFF64748B),
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -113,6 +116,54 @@ class QuizInfoDialog extends StatelessWidget {
     );
   }
 
+  Widget _buildAntiCheatWarning() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFDC2626),
+                size: 20,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Strict Anti-Cheat Rules',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: Color(0xFF991B1B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6),
+          Text(
+            '• 1st App Minimize / Switching Apps = Immediate Cycle Disqualification.\n'
+            '• Qualification Quiz allows strictly 1 attempt only.\n'
+            '• Answers auto-save every 10 seconds to protect against brief network drops.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: Color(0xFFB91C1C),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildQuizInfoBox(
     int questions,
     int timeLimit,
@@ -120,49 +171,29 @@ class QuizInfoDialog extends StatelessWidget {
     int requiredCorrect,
   ) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.info_outline,
-                color: Color(0xFF3B82F6),
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                "Quiz Information",
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                  color: Color(0xFF1E293B),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
           _infoRow(
             Icons.help_outline,
-            "Questions",
-            "$questions Multiple Choice",
+            'Questions',
+            '$questions Multiple Choice (shuffled per student)',
           ),
-          _infoRow(Icons.timer_outlined, "Time Limit", "$timeLimit minutes"),
+          _infoRow(
+            Icons.timer_outlined,
+            'Server Timer',
+            '$timeLimit minutes',
+          ),
           _infoRow(
             Icons.verified_outlined,
-            "Pass Mark",
-            "$passMark% ($requiredCorrect/$questions correct)",
-          ),
-          _infoRow(
-            Icons.menu_book_outlined,
-            "Content",
-            "Based on learning materials",
+            'Pass Mark',
+            '$passMark% ($requiredCorrect/$questions correct)',
           ),
         ],
       ),
@@ -171,19 +202,22 @@ class QuizInfoDialog extends StatelessWidget {
 
   Widget _infoRow(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: const Color(0xFF64748B)),
-          const SizedBox(width: 12),
+          Icon(icon, size: 17, color: const Color(0xFF64748B)),
+          const SizedBox(width: 10),
           Expanded(
             child: RichText(
               text: TextSpan(
-                style: const TextStyle(fontSize: 14, color: Color(0xFF475569)),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: Color(0xFF475569),
+                ),
                 children: [
                   TextSpan(
-                    text: "$label: ",
+                    text: '$label: ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF334155),
@@ -201,34 +235,28 @@ class QuizInfoDialog extends StatelessWidget {
 
   Widget _buildRequirementsBox(int topLimit, int passMark) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "Requirements to Proceed:",
-            style: const TextStyle(
+          const Text(
+            'Advancement Rules:',
+            style: TextStyle(
               fontWeight: FontWeight.w700,
-              fontSize: 15,
+              fontSize: 14,
               color: Color(0xFF1E293B),
             ),
           ),
-          const SizedBox(height: 12),
-          _reqRow("Complete learning phase activities"),
-          _reqRow("Score at least $passMark% to qualify"),
-          _reqRow("Top $topLimit scorers advance to Finals"),
+          const SizedBox(height: 8),
+          _reqRow('Score at least $passMark% to qualify'),
+          _reqRow('Top $topLimit qualifiers advance to the Weekly Final'),
+          _reqRow('Stay inside the app until submission completes'),
         ],
       ),
     );
@@ -236,7 +264,7 @@ class QuizInfoDialog extends StatelessWidget {
 
   Widget _reqRow(String text) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -244,7 +272,7 @@ class QuizInfoDialog extends StatelessWidget {
             padding: EdgeInsets.only(top: 2),
             child: Icon(
               Icons.check_circle_outline,
-              size: 16,
+              size: 15,
               color: Color(0xFF10B981),
             ),
           ),
@@ -253,7 +281,7 @@ class QuizInfoDialog extends StatelessWidget {
             child: Text(
               text,
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: 13,
                 color: Color(0xFF475569),
                 fontWeight: FontWeight.w500,
               ),
@@ -264,68 +292,52 @@ class QuizInfoDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildFooterButtons(BuildContext context) {
+  Widget _buildFooterButtons(BuildContext context, int competitionId) {
     return Row(
       children: [
         Expanded(
           child: OutlinedButton(
             onPressed: () => Navigator.pop(context),
             style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               side: const BorderSide(color: Color(0xFFCBD5E1)),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: Text(
-              "Cancel",
-              style: const TextStyle(
+            child: const Text(
+              'Cancel',
+              style: TextStyle(
                 color: Color(0xFF475569),
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 14),
         Expanded(
           child: ElevatedButton(
-            onPressed: () async {
-              EasyLoading.show(status: 'Loading questions...');
-              try {
-                final controller = Get.find<StudentCampusController>();
-                final compId = controller.competitionsList.isNotEmpty
-                    ? controller.competitionsList.first.id
-                    : 2;
-                await controller.loadQuizQuestions(
-                  competitionId: compId,
-                  quizType: 'QUALIFICATION',
-                  weekNumber: 1,
-                );
-                EasyLoading.dismiss();
-                if (controller.quizQuestions.isEmpty) {
-                  EasyLoading.showError(
-                    'No questions available for this competition yet.',
-                  );
-                  return;
-                }
-                Get.back();
-                Get.toNamed(AppRoute.qualificationQuizScreen);
-              } catch (e) {
-                EasyLoading.dismiss();
-                EasyLoading.showError('Failed to load quiz questions');
-              }
+            onPressed: () {
+              Navigator.pop(context);
+              Get.toNamed(
+                AppRoute.qualificationQuizScreen,
+                arguments: {
+                  'competitionId': competitionId,
+                  'quizType': 'QUALIFICATION',
+                },
+              );
             },
             style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               backgroundColor: const Color(0xFF2563EB),
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: Text(
-              "Start Quiz",
-              style: const TextStyle(
+            child: const Text(
+              'Start Quiz',
+              style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
               ),

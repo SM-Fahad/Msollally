@@ -1,136 +1,79 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:msollaally/core/const/appcolors.dart';
+import 'package:msollaally/feature/student/campus/campus_home/model/fursa_integration_models.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/student_campus_fursa_zone_model.dart';
 
 class ParticipationGuidanceDialogbox extends StatelessWidget {
   final CompetitionModel? competition;
+  final FursaStudentStateModel? studentState;
 
-  const ParticipationGuidanceDialogbox({super.key, this.competition});
+  const ParticipationGuidanceDialogbox({
+    super.key,
+    this.competition,
+    this.studentState,
+  });
 
-  String _getDayName(DateTime? date) {
-    if (date == null) return '';
-    switch (date.weekday) {
-      case DateTime.monday:
-        return 'Monday';
-      case DateTime.tuesday:
-        return 'Tuesday';
-      case DateTime.wednesday:
-        return 'Wednesday';
-      case DateTime.thursday:
-        return 'Thursday';
-      case DateTime.friday:
-        return 'Friday';
-      case DateTime.saturday:
-        return 'Saturday';
-      case DateTime.sunday:
-        return 'Sunday';
-      default:
-        return '';
+  String _formatWindow(DateTime? start, DateTime? end) {
+    final fmt = DateFormat('EEE, MMM d • HH:mm');
+    // Display in EAT (UTC+3)
+    DateTime toEat(DateTime dt) => dt.toUtc().add(const Duration(hours: 3));
+    if (start != null && end != null) {
+      return '${fmt.format(toEat(start))} – ${fmt.format(toEat(end))} EAT';
     }
-  }
-
-  String _getLearningPhaseRange() {
-    if (competition == null) return "Monday – Wednesday";
-    if (competition!.learningPhaseRange != 'Monday – Wednesday') {
-      return competition!.learningPhaseRange;
+    if (start != null) {
+      return 'Starts ${fmt.format(toEat(start))} EAT';
     }
-    if (competition!.learningPhaseStartDate != null &&
-        competition!.learningPhaseEndDate != null) {
-      final start = _getDayName(competition!.learningPhaseStartDate);
-      final end = _getDayName(competition!.learningPhaseEndDate);
-      if (start.isNotEmpty && end.isNotEmpty) {
-        if (start == end) {
-          return start; // Same-day events output a single day name
-        }
-        return "$start – $end";
-      }
+    if (end != null) {
+      return 'Ends ${fmt.format(toEat(end))} EAT';
     }
-    return competition!.learningPhaseRange;
-  }
-
-  String _getQualificationQuizRange() {
-    if (competition == null) return "Thursday - Saturday";
-    if (competition!.qualificationQuizRange != 'Thursday - Saturday') {
-      return competition!.qualificationQuizRange;
-    }
-    if (competition!.qualificationDate != null) {
-      final day = _getDayName(competition!.qualificationDate);
-      if (day.isNotEmpty) {
-        return day;
-      }
-    }
-    return competition!.qualificationQuizRange;
-  }
-
-  String _getWeeklyFinalsRange() {
-    if (competition == null) return "Sunday";
-    if (competition!.weeklyFinalsRange != 'Sunday') {
-      return competition!.weeklyFinalsRange;
-    }
-    if (competition!.finalCompetitionDate != null) {
-      final day = _getDayName(competition!.finalCompetitionDate);
-      if (day.isNotEmpty) {
-        return day;
-      }
-    }
-    return competition!.weeklyFinalsRange;
-  }
-
-  String _getWinnersAnnouncementRange() {
-    if (competition == null) return "Monday";
-    if (competition!.winnersAnnouncementRange != 'Monday') {
-      return competition!.winnersAnnouncementRange;
-    }
-    if (competition!.finalCompetitionDate != null) {
-      final dayAfter = competition!.finalCompetitionDate!.add(
-        const Duration(days: 1),
-      );
-      final day = _getDayName(dayAfter);
-      if (day.isNotEmpty) {
-        return day;
-      }
-    }
-    return competition!.winnersAnnouncementRange;
+    return 'Schedule TBD';
   }
 
   @override
   Widget build(BuildContext context) {
-    // 1. Resolve Dynamic Timeline ranges (checking datetime ranges first)
-    final String learnRange = _getLearningPhaseRange();
-    final String quizRange = _getQualificationQuizRange();
-    final String finalsDay = _getWeeklyFinalsRange();
-    final String winnerDay = _getWinnersAnnouncementRange();
+    final guidance = studentState?.participationGuidance;
+    final schedule = studentState?.schedule;
 
-    // 2. Resolve Dynamic "How to Participate" steps
-    List<String> participationSteps = [];
-    if (competition?.howToParticipateOverride != null &&
-        competition!.howToParticipateOverride!.isNotEmpty) {
-      participationSteps = competition!.howToParticipateOverride!;
-    } else {
-      // Build dynamic list based on the partner toggles
-      participationSteps = [
-        "Watch the product video completely",
-        "Read the digital brochure thoroughly",
-        if (competition?.hasQaChat ?? true) "Ask questions in Q&A chat",
-        "Earn bonus points by sharing and referring",
-        "Qualify with ${competition?.passingScore ?? 70}% in the quiz",
-        "Compete in $finalsDay finals for prizes",
-      ];
-    }
+    final overview = (guidance != null && guidance.overview.isNotEmpty)
+        ? guidance.overview
+        : '';
 
-    // 3. Resolve Dynamic "Important Notes"
-    List<String> notes = [];
-    if (competition?.importantNotesOverride != null &&
-        competition!.importantNotesOverride!.isNotEmpty) {
-      notes = competition!.importantNotesOverride!;
-    } else {
-      notes = [
-        "Complete minimum engagement time to qualify",
-        "Top 1,000 scorers advance to finals",
-        "Finals are live with screen recording",
-        "Winners announced every $winnerDay",
-      ];
-    }
+    final steps = (guidance != null && guidance.steps.isNotEmpty)
+        ? guidance.steps
+        : (competition?.howToParticipateOverride?.isNotEmpty == true
+              ? competition!.howToParticipateOverride!
+              : <String>[
+                  'Register during Registration or Learning Phase',
+                  'Watch the product video and read the digital brochure',
+                  'Ask questions in the private 1-on-1 Q&A chat with the Pro-Partner',
+                  'Earn bonus points through daily check-in, sharing, and friend referrals',
+                  'Pass the 1-attempt Qualification Quiz to advance as a finalist',
+                  'Compete in the Weekly Final to win Gift-of-the-Week prizes',
+                ]);
+
+    final rules = (guidance != null && guidance.rules.isNotEmpty)
+        ? guidance.rules
+        : <String>[
+            '1st App Minimize during any quiz = Immediate Cycle Disqualification',
+            'Qualification Quiz is strictly 1 attempt only',
+            'Q&A live chat allows text and emojis only (no links or attachments)',
+          ];
+
+    final notes = (guidance != null && guidance.importantNotes.isNotEmpty)
+        ? guidance.importantNotes
+        : (competition?.importantNotesOverride?.isNotEmpty == true
+              ? competition!.importantNotesOverride!
+              : <String>[
+                  'All schedule windows run in East Africa Time (EAT, UTC+3)',
+                  'During Post-Qualification Prep, non-qualifiers can study materials for 0 points',
+                  'Leaderboard tie-breaker: Coins DESC → Percentage DESC → Fastest Time',
+                ]);
+
+    final windows = schedule?.windows ?? const <FursaScheduleWindow>[];
+    final hasExplicitWindows = windows.any(
+      (w) => w.start != null || w.end != null,
+    );
 
     return Dialog(
       backgroundColor: Colors.white,
@@ -138,7 +81,7 @@ class ParticipationGuidanceDialogbox extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
         padding: const EdgeInsets.all(20),
-        constraints: const BoxConstraints(maxWidth: 380),
+        constraints: const BoxConstraints(maxWidth: 400, maxHeight: 620),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -153,7 +96,7 @@ class ParticipationGuidanceDialogbox extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Participation Guidance",
+                          'Participation Guidance',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -162,7 +105,9 @@ class ParticipationGuidanceDialogbox extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          "Learn how to participate in the ${competition?.proPartner.isNotEmpty == true ? competition!.proPartner : 'weekly'} competition",
+                          competition?.competitionName.isNotEmpty == true
+                              ? competition!.competitionName
+                              : 'Fursa Zone Weekly Competition (EAT / UTC+3)',
                           style: const TextStyle(
                             fontSize: 13,
                             color: Colors.grey,
@@ -181,35 +126,74 @@ class ParticipationGuidanceDialogbox extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-
-              _buildSectionHeader("📅 Competition Timeline"),
-              const SizedBox(height: 12),
-              _buildTimelineBox(
-                "$learnRange: Learning Phase",
-                AppColors.ghostWhiteFAF5FF,
+              if (overview.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.ghostWhiteFAF5FF,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    overview,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.black1D1D1D,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              _buildSectionHeader('📅 5-Window Schedule (EAT)'),
+              const SizedBox(height: 10),
+              if (hasExplicitWindows)
+                ...windows.map(
+                  (w) => _buildTimelineBox(
+                    '${w.label}: ${_formatWindow(w.start, w.end)}',
+                    studentState?.currentStage == w.key
+                        ? AppColors.lavenderF3E8FF
+                        : AppColors.aliceBlueEFF6FF,
+                    isCurrent: studentState?.currentStage == w.key,
+                  ),
+                )
+              else ...[
+                _buildTimelineBox(
+                  '${competition?.learningPhaseRange ?? 'Mon – Wed'}: Learning Phase',
+                  AppColors.ghostWhiteFAF5FF,
+                ),
+                _buildTimelineBox(
+                  '${competition?.qualificationQuizRange ?? 'Thursday'}: Qualification Quiz',
+                  AppColors.aliceBlueEFF6FF,
+                ),
+                _buildTimelineBox(
+                  'Fri – Sat: Post-Qualification Prep',
+                  AppColors.honeydewF0FDF4,
+                ),
+                _buildTimelineBox(
+                  '${competition?.weeklyFinalsRange ?? 'Sunday'}: Weekly Final',
+                  AppColors.seaShellFFF7ED,
+                ),
+              ],
+              const SizedBox(height: 20),
+              _buildSectionHeader('🎯 How to Participate'),
+              const SizedBox(height: 10),
+              ...steps.asMap().entries.map(
+                (entry) => _buildNumberedItem(entry.key + 1, entry.value),
               ),
-              _buildTimelineBox(
-                "$quizRange: Qualification Quiz",
-                AppColors.aliceBlueEFF6FF,
-              ),
-              _buildTimelineBox(
-                "$finalsDay: Weekly Finals",
-                AppColors.seaShellFFF7ED,
-              ),
-              _buildTimelineBox(
-                "$winnerDay: Winners Announcement",
-                AppColors.honeydewF0FDF4,
-              ),
-              const SizedBox(height: 24),
-              _buildSectionHeader("🎯 How to Participate"),
-              const SizedBox(height: 12),
-              ...participationSteps.map((step) => _buildTextItem(step)),
-
-              const SizedBox(height: 24),
-              _buildSectionHeader("⚠ Important Notes"),
-              const SizedBox(height: 12),
-              ...notes.map((note) => _buildBulletItem(note)),
+              if (rules.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                _buildSectionHeader('🛡 Official Rules'),
+                const SizedBox(height: 10),
+                ...rules.map(_buildBulletItem),
+              ],
+              if (notes.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                _buildSectionHeader('⚠ Important Notes'),
+                const SizedBox(height: 10),
+                ...notes.map(_buildBulletItem),
+              ],
             ],
           ),
         ),
@@ -222,34 +206,79 @@ class ParticipationGuidanceDialogbox extends StatelessWidget {
       title,
       style: const TextStyle(
         color: AppColors.blueViolet9333EA,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w600,
         fontSize: 15,
       ),
     );
   }
 
-  Widget _buildTimelineBox(String text, Color bgColor) {
+  Widget _buildTimelineBox(
+    String text,
+    Color bgColor, {
+    bool isCurrent = false,
+  }) {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: bgColor,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(8),
+        border: isCurrent
+            ? Border.all(color: AppColors.blueViolet9333EA, width: 1.2)
+            : null,
       ),
-      child: Text(
-        text,
-        style: const TextStyle(color: AppColors.secondaryTextColor, fontSize: 13),
+      child: Row(
+        children: [
+          if (isCurrent) ...[
+            const Icon(
+              Icons.radio_button_checked,
+              size: 15,
+              color: AppColors.blueViolet9333EA,
+            ),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: isCurrent
+                    ? AppColors.black1D1D1D
+                    : AppColors.secondaryTextColor,
+                fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
+                fontSize: 12.5,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildTextItem(String text) {
+  Widget _buildNumberedItem(int index, String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8.0),
-      child: Text(
-        text,
-        style: const TextStyle(color: AppColors.secondaryTextColor, fontSize: 13),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '$index. ',
+            style: const TextStyle(
+              color: AppColors.blueViolet9333EA,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: AppColors.secondaryTextColor,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -260,11 +289,17 @@ class ParticipationGuidanceDialogbox extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text("• ", style: TextStyle(color: AppColors.secondaryTextColor)),
+          const Text(
+            '• ',
+            style: TextStyle(color: AppColors.secondaryTextColor),
+          ),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(color: AppColors.secondaryTextColor, fontSize: 13),
+              style: const TextStyle(
+                color: AppColors.secondaryTextColor,
+                fontSize: 13,
+              ),
             ),
           ),
         ],

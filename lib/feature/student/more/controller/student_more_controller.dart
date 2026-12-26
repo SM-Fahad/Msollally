@@ -4,6 +4,7 @@ import 'package:msollaally/core/utils/responsive.dart';
 import 'package:get/get.dart';
 import 'package:msollaally/core/const/icons_path.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/auth/service/auth_service.dart';
 import 'package:msollaally/feature/student/more/model/student_more_health_wellness_model.dart';
 import 'package:msollaally/feature/student/more/model/student_more_settings_privacy_model.dart';
@@ -25,7 +26,18 @@ class StudentMoreController extends GetxController {
       StudentMoreToolsModel(
         icon: Image.asset(IconsPath.forsaicon, height: 20, width: 20),
         title: "Fursa Zone",
-        ontap: () => Get.to(() => const StudentCampusFursaZone()),
+        ontap: () {
+          final planService = SubscriptionPlanService.instance;
+          if (!planService.guardPermission(
+            allowed: planService.canAccessFursaZone,
+            featureKey: 'accessFursaZone',
+            message:
+                'Your current plan does not allow access to Fursa Zone. Please upgrade to Premium.',
+          )) {
+            return;
+          }
+          Get.to(() => const StudentCampusFursaZone());
+        },
       ),
 
       StudentMoreToolsModel(

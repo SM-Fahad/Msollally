@@ -10,21 +10,36 @@ class InboxFilterTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Obx(
-      () => Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _Tab(
-            label: 'All',
-            isSelected: controller.selectedTab.value == 'All',
-            onTap: () => controller.selectedTab.value = 'All',
-          ),
-          const SizedBox(width: 8),
-          _Tab(
-            label: 'Groups',
-            isSelected: controller.selectedTab.value == 'Courses',
-            onTap: () => controller.selectedTab.value = 'Courses',
-          ),
-        ],
+      () => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _Tab(
+              label: 'All',
+              isSelected: controller.selectedTab.value == 'All',
+              onTap: () => controller.selectedTab.value = 'All',
+            ),
+            const SizedBox(width: 8),
+            _Tab(
+              label: 'Direct',
+              isSelected: controller.selectedTab.value == 'Direct',
+              onTap: () => controller.selectedTab.value = 'Direct',
+            ),
+            const SizedBox(width: 8),
+            _Tab(
+              label: 'Gigs',
+              isSelected: controller.selectedTab.value == 'Gigs',
+              onTap: () => controller.selectedTab.value = 'Gigs',
+            ),
+            const SizedBox(width: 8),
+            _Tab(
+              label: 'Groups',
+              isSelected: controller.selectedTab.value == 'Courses',
+              onTap: () => controller.selectedTab.value = 'Courses',
+            ),
+          ],
+        ),
       ),
     );
   }

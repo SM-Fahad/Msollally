@@ -30,6 +30,10 @@ class Urls {
   static const String resetPassword = "$baseUrl/auth/password/reset";
   static const String changePassword = '$baseUrl/auth/password/change';
   static const String sendOtp = '$baseUrl/auth/send-otp';
+  static const String deviceSwitchRequestOtp =
+      '$baseUrl/auth/device-switch/request-otp';
+  static const String deviceSwitchVerify =
+      '$baseUrl/auth/device-switch/verify';
   static const String authMe = '$baseUrl/auth/me';
   static const String login = '$baseUrl/auth/login';
   static const String logout = '$baseUrl/auth/logout';
@@ -76,6 +80,7 @@ class Urls {
   static String getGigById(int id) => '$baseUrl/gig/$id';
   static String updateGigById(int id) => '$baseUrl/gig/$id';
   static String deleteGigById(int id) => '$baseUrl/gig/$id';
+  static String startGigChat(int id) => '$baseUrl/gig/$id/chat';
 
   // Jobs Endpoints
   static const String jobs = '$baseUrl/jobs';
@@ -341,10 +346,59 @@ class Urls {
   // Users
   static String userById(int id) => '$baseUrl/users/$id';
 
-  // Competitions
+  // Competitions & Fursa Zone (Student & Pro-Partner)
   static const String getAllCompetitions = '$baseUrl/competitions';
   static const String getActiveCompetitions = '$baseUrl/competitions/active';
   static String getCompetitionById(int id) => '$baseUrl/competitions/$id';
+  static String competitionStudentState(int id) =>
+      '$baseUrl/competitions/$id/student-state';
+
+  // Fursa Content Social Engagement (VIDEO | BROCHURE)
+  static String competitionContentSummary(int id, String targetType) =>
+      '$baseUrl/competitions/$id/content/summary?targetType=$targetType';
+  static String competitionContentLike(int id) =>
+      '$baseUrl/competitions/$id/content/like';
+  static String competitionContentComments(
+    int id, {
+    required String targetType,
+    int page = 1,
+    int limit = 20,
+  }) =>
+      '$baseUrl/competitions/$id/content/comments?targetType=$targetType&page=$page&limit=$limit';
+  static String competitionContentComment(int id) =>
+      '$baseUrl/competitions/$id/content/comment';
+  static String competitionContentShare(int id) =>
+      '$baseUrl/competitions/$id/content/share';
+
+  // Fursa Private 1-on-1 Q&A Live Chat (Student <-> Pro-Partner)
+  static String competitionStudentQnaThread(int id) =>
+      '$baseUrl/competitions/$id/qna/thread';
+  static String competitionProPartnerQnaThreads(int id) =>
+      '$baseUrl/competitions/$id/qna/threads';
+  static String competitionQnaThreadMessages(
+    String threadId, {
+    int page = 1,
+    int limit = 50,
+  }) =>
+      '$baseUrl/competitions/qna/threads/$threadId/messages?page=$page&limit=$limit';
+  static String sendCompetitionQnaMessage(String threadId) =>
+      '$baseUrl/competitions/qna/threads/$threadId/messages';
+
+  // Pro-Partner Scoped Fursa Endpoints
+  static String proPartnerCompetitions({
+    String? stage,
+    int page = 1,
+    int limit = 20,
+  }) {
+    final stageQuery = (stage != null && stage.isNotEmpty && stage != 'ALL')
+        ? 'stage=$stage&'
+        : '';
+    return '$baseUrl/pro-partner/competitions?${stageQuery}page=$page&limit=$limit';
+  }
+
+  static String proPartnerCompetitionAnalytics(int id) =>
+      '$baseUrl/pro-partner/competitions/$id/analytics';
+
   static const String recordLearningProgress =
       '$baseUrl/learning-progress/record';
   static String getLearningProgress(int registrationId) =>
@@ -355,11 +409,30 @@ class Urls {
   static const String addQuizCoins = '$baseUrl/registrations/add-coins';
   static const String updateQualification =
       '$baseUrl/registrations/qualification';
+
+  // Cheat-Proof Server-Timed Quiz Endpoints
+  static const String startQuizAttempt = '$baseUrl/quiz-results/start';
+  static String saveQuizAttemptProgress(String attemptId) =>
+      '$baseUrl/quiz-results/attempts/$attemptId/progress';
+  static const String disqualifyQuizAttempt =
+      '$baseUrl/quiz-results/disqualify';
   static const String submitQuizResult = '$baseUrl/quiz-results/submit';
   static String getLeaderboard({
     required int competitionId,
-    required String filter,
-  }) => '$baseUrl/quiz-results/leaderboard/$competitionId?filter=$filter';
+    String? filter,
+    String? quizType,
+    int limit = 50,
+  }) {
+    if (quizType != null && quizType.isNotEmpty) {
+      return '$baseUrl/quiz-results/leaderboard/$competitionId?quizType=$quizType&limit=$limit';
+    }
+    final f = filter ?? 'WEEKLY_FINAL';
+    if (f == 'WEEKLY_FINAL' || f == 'QUALIFICATION') {
+      return '$baseUrl/quiz-results/leaderboard/$competitionId?quizType=$f&limit=$limit';
+    }
+    return '$baseUrl/quiz-results/leaderboard/$competitionId?filter=$f&limit=$limit';
+  }
+
   static String getUserRank({
     required int userId,
     required int competitionId,
@@ -371,6 +444,7 @@ class Urls {
   }) => '$baseUrl/quiz-results/history/$userId/$competitionId';
   static const String claimBonus = '$baseUrl/competitions/bonus/claim';
   static const String bonusCheckIn = '$baseUrl/competitions/bonus/check-in';
+  static const String bonusRefer = '$baseUrl/competitions/bonus/refer';
   static String getBonusStatus(int competitionId) =>
       '$baseUrl/competitions/bonus/status/$competitionId';
   static String getQuizQuestions({
@@ -423,6 +497,18 @@ class Urls {
 
   // Chat
   static const String chat = '$baseUrl/chat';
+  static String chatsFiltered({String? contextType, int? gigId}) {
+    final params = <String>[];
+    if (contextType != null && contextType.trim().isNotEmpty) {
+      params.add('contextType=${Uri.encodeQueryComponent(contextType.trim())}');
+    }
+    if (gigId != null && gigId > 0) {
+      params.add('gigId=$gigId');
+    }
+    if (params.isEmpty) return chat;
+    return '$chat?${params.join('&')}';
+  }
+
   static String chatById(int chatId) => '$baseUrl/chat/$chatId';
   static String chatMessages(int chatId, {int page = 1, int limit = 20}) =>
       '$baseUrl/chat/$chatId/messages?limit=$limit&page=$page';
@@ -443,9 +529,14 @@ class Urls {
   static String downloadCV(String cvId) => '$baseUrl/cv/download/$cvId';
   static String allSubscriptions = '$baseUrl/subscriptions/packages';
   static String subscribeToPackage = '$baseUrl/subscriptions/purchase';
+  static String subscriptionPaymentStatus(String orderId) =>
+      '$baseUrl/subscriptions/payments/$orderId/status';
   static String mySubscription = '$baseUrl/subscriptions/me';
   static String claimFreeTrial = '$baseUrl/subscriptions/claim-free-trial';
   static String cancelSubscription = '$baseUrl/subscriptions/cancel-subscription';
+  static const String verifyAppleIap = '$baseUrl/subscriptions/iap/apple/verify';
+  static const String verifyGoogleIap =
+      '$baseUrl/subscriptions/iap/google/verify';
   static String termsAndPrivacy(String type) => '$baseUrl/terms-and-privacy/type/$type';
 
   // Feedback Endpoints

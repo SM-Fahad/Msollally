@@ -3,8 +3,66 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:msollaally/core/services/device_identity_service.dart';
 import 'package:msollaally/core/services/end_points.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
+
+class DeviceAuthException implements Exception {
+  final int statusCode;
+  final String errorCode;
+  final String message;
+  final String? boundDeviceModel;
+  final String? boundDeviceType;
+  final bool canSelfSwitch;
+  final bool selfServiceEnabled;
+  final int? remainingInWindow;
+  final int? remainingInYear;
+  final String? contactSupport;
+
+  const DeviceAuthException({
+    required this.statusCode,
+    required this.errorCode,
+    required this.message,
+    this.boundDeviceModel,
+    this.boundDeviceType,
+    this.canSelfSwitch = false,
+    this.selfServiceEnabled = false,
+    this.remainingInWindow,
+    this.remainingInYear,
+    this.contactSupport,
+  });
+
+  factory DeviceAuthException.fromJson(
+    Map<String, dynamic> json,
+    int statusCode,
+  ) {
+    final rawMsg = json['message'];
+    final resolvedMsg = rawMsg is List
+        ? rawMsg.map((e) => e.toString()).join('\n')
+        : (rawMsg?.toString() ?? 'Device verification required.');
+    return DeviceAuthException(
+      statusCode: statusCode,
+      errorCode: (json['errorCode'] ?? json['error'] ?? '').toString(),
+      message: resolvedMsg,
+      boundDeviceModel: json['boundDeviceModel']?.toString(),
+      boundDeviceType: json['boundDeviceType']?.toString(),
+      canSelfSwitch: json['canSelfSwitch'] == true,
+      selfServiceEnabled: json['selfServiceEnabled'] == true,
+      remainingInWindow: _parseOptionalInt(json['remainingInWindow']),
+      remainingInYear: _parseOptionalInt(json['remainingInYear']),
+      contactSupport: json['contactSupport']?.toString(),
+    );
+  }
+
+  static int? _parseOptionalInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  @override
+  String toString() => message;
+}
 
 class AuthService {
   static const String baseUrl = Urls.baseUrl;
@@ -38,12 +96,17 @@ class AuthService {
       body: jsonEncode(body),
     );
 
+    debugPrint('SIGNUP ${response.statusCode}: ${response.body}');
     final decodedData = jsonDecode(response.body);
 
     if (response.statusCode == 200 || response.statusCode == 201) {
       return decodedData;
     } else {
-      throw Exception(decodedData['message'] ?? 'Signup failed');
+      final rawMsg = decodedData is Map ? decodedData['message'] : null;
+      final msg = rawMsg is List
+          ? rawMsg.map((e) => e.toString()).join('\n')
+          : (rawMsg?.toString() ?? 'Signup failed');
+      throw Exception(msg);
     }
   }
 
@@ -51,7 +114,7 @@ class AuthService {
   static Future<Map<String, dynamic>> sendOtp({
     required String phoneNumber,
   }) async {
-    final url = Uri.parse('$baseUrl${Urls.sendOtp}');
+    final url = Uri.parse(Urls.sendOtp);
 
     debugPrint('SEND OTP Request sending...');
     debugPrint('phoneNumber : $phoneNumber');
@@ -143,22 +206,26 @@ class AuthService {
   }
 
   // Login
-
   static Future<Map<String, dynamic>> login({
     required String phoneNumber,
     required String password,
     String? fcmToken,
   }) async {
     final url = Uri.parse(Urls.login);
+    final deviceIdentity = await DeviceIdentityService.getIdentity();
 
     debugPrint('LOGIN Request sending...');
     debugPrint('phoneNumber: $phoneNumber');
-    debugPrint('password   : $password');
-    debugPrint('fcmToken   : $fcmToken');
+    debugPrint('deviceId   : ${deviceIdentity.deviceId}');
+    debugPrint('deviceModel: ${deviceIdentity.deviceModel}');
+    debugPrint('deviceType : ${deviceIdentity.deviceType}');
 
     final body = <String, dynamic>{
       'phoneNumber': phoneNumber,
       'password': password,
+      'deviceId': deviceIdentity.deviceId,
+      'deviceModel': deviceIdentity.deviceModel,
+      'deviceType': deviceIdentity.deviceType,
     };
     if (fcmToken != null && fcmToken.isNotEmpty) {
       body['fcmToken'] = fcmToken;
@@ -174,13 +241,120 @@ class AuthService {
 
     if (response.statusCode == 200 || response.statusCode == 201) {
       debugPrint('LOGIN Success!');
-      debugPrint('accessToken : ${decodedData['accessToken']}');
-      debugPrint('refreshToken: ${decodedData['refreshToken']}');
-      return decodedData;
+      return decodedData is Map<String, dynamic>
+          ? decodedData
+          : <String, dynamic>{'data': decodedData};
     } else {
-      debugPrint('LOGIN Failed: ${decodedData['message']}');
-      throw Exception(decodedData['message'] ?? 'Login failed');
+      if (decodedData is Map<String, dynamic>) {
+        final code = (decodedData['errorCode'] ?? decodedData['error'] ?? '')
+            .toString();
+        if (response.statusCode == 403 &&
+            (code == 'DEVICE_MISMATCH' ||
+                code == 'DEVICE_ID_REQUIRED' ||
+                code == 'DEVICE_SWITCH_DISABLED' ||
+                code == 'DEVICE_SWITCH_LIMIT_EXCEEDED')) {
+          throw DeviceAuthException.fromJson(decodedData, response.statusCode);
+        }
+      }
+      final msg = decodedData is Map
+          ? (decodedData['message'] ?? 'Login failed').toString()
+          : 'Login failed';
+      debugPrint('LOGIN Failed: $msg');
+      throw Exception(msg);
     }
+  }
+
+  // Self-Service Device Switch Step 1: Request OTP
+  static Future<Map<String, dynamic>> requestDeviceSwitchOtp({
+    required String phoneNumber,
+    required String password,
+    String? newDeviceId,
+  }) async {
+    final resolvedDeviceId =
+        newDeviceId ?? await DeviceIdentityService.getOrCreateDeviceId();
+    debugPrint(
+      'DEVICE SWITCH OTP Request -> ${Urls.deviceSwitchRequestOtp} '
+      '(phoneNumber: $phoneNumber, passwordLen: ${password.length}, newDeviceId: $resolvedDeviceId)',
+    );
+    final response = await http.post(
+      Uri.parse(Urls.deviceSwitchRequestOtp),
+      headers: _headers,
+      body: jsonEncode({
+        'phoneNumber': phoneNumber,
+        'password': password,
+        'newDeviceId': resolvedDeviceId,
+      }),
+    );
+
+    debugPrint(
+      'DEVICE SWITCH OTP Response ${response.statusCode}: ${response.body}',
+    );
+
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return decoded is Map<String, dynamic>
+          ? decoded
+          : <String, dynamic>{'data': decoded};
+    }
+
+    if (decoded is Map<String, dynamic>) {
+      final code = (decoded['errorCode'] ?? decoded['error'] ?? '').toString();
+      if (response.statusCode == 403 && code.startsWith('DEVICE_')) {
+        throw DeviceAuthException.fromJson(decoded, response.statusCode);
+      }
+      final rawMsg = decoded['message'];
+      final msg = rawMsg is List
+          ? rawMsg.map((e) => e.toString()).join('\n')
+          : (rawMsg?.toString() ?? 'Failed to request device switch OTP');
+      throw Exception(msg);
+    }
+    throw Exception('Failed to request device switch OTP');
+  }
+
+  // Self-Service Device Switch Step 2: Verify OTP & Transfer Session
+  static Future<Map<String, dynamic>> verifyDeviceSwitch({
+    required String phoneNumber,
+    required String otpCode,
+    String? newDeviceId,
+    String? fcmToken,
+  }) async {
+    final identity = await DeviceIdentityService.getIdentity();
+    final body = <String, dynamic>{
+      'phoneNumber': phoneNumber,
+      'otpCode': otpCode,
+      'newDeviceId': newDeviceId ?? identity.deviceId,
+      'deviceModel': identity.deviceModel,
+      'deviceType': identity.deviceType,
+    };
+    if (fcmToken != null && fcmToken.isNotEmpty) {
+      body['fcmToken'] = fcmToken;
+    }
+
+    final response = await http.post(
+      Uri.parse(Urls.deviceSwitchVerify),
+      headers: _headers,
+      body: jsonEncode(body),
+    );
+
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return decoded is Map<String, dynamic>
+          ? decoded
+          : <String, dynamic>{'data': decoded};
+    }
+
+    if (decoded is Map<String, dynamic>) {
+      final code = (decoded['errorCode'] ?? decoded['error'] ?? '').toString();
+      if (response.statusCode == 403 && code.startsWith('DEVICE_')) {
+        throw DeviceAuthException.fromJson(decoded, response.statusCode);
+      }
+      final rawMsg = decoded['message'];
+      final msg = rawMsg is List
+          ? rawMsg.map((e) => e.toString()).join('\n')
+          : (rawMsg?.toString() ?? 'OTP verification failed');
+      throw Exception(msg);
+    }
+    throw Exception('OTP verification failed');
   }
 
   // Logout

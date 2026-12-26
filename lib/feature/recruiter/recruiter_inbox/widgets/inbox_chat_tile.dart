@@ -53,14 +53,34 @@ class InboxChatTile extends StatelessWidget {
           fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
         ),
       ),
-      subtitle: Text(
-        controller.lastMessage(room),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          color: hasUnread ? Colors.black87 : Colors.grey,
-          fontWeight: hasUnread ? FontWeight.w500 : FontWeight.normal,
-        ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (room.gigContext != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 2),
+              child: Text(
+                'Gig: ${room.gigContext!.title} (${room.gigContext!.formattedPrice})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.blue.shade700,
+                ),
+              ),
+            ),
+          Text(
+            controller.lastMessage(room),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: hasUnread ? Colors.black87 : Colors.grey,
+              fontWeight: hasUnread ? FontWeight.w500 : FontWeight.normal,
+            ),
+          ),
+        ],
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -95,6 +115,8 @@ class InboxChatTile extends StatelessWidget {
               'chatId': room.id,
               'chatName': name,
               'isGroup': room.isGroup,
+              if (room.gigContext != null)
+                'gigContext': room.gigContext!.toJson(),
             },
           )?.then((_) {
             // Refresh the chat list so unread badges reflect the latest read state

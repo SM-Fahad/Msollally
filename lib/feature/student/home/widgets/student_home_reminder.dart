@@ -4,7 +4,7 @@ import 'package:get/get.dart';
 
 import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/const/appcolors.dart';
-import 'package:msollaally/routes/app_route.dart';
+import 'package:msollaally/feature/student/campus/campus_home/widgets/student_campus_fursa_zone/fursa_zone_screen/student_campus_fursa_zone.dart';
 
 const _titleColor = Color(0xFF0F172A);
 
@@ -26,7 +26,7 @@ class StudentHomeReminderBanner extends StatelessWidget {
         ),
         SizedBox(height: 8.height),
         InkWell(
-          onTap: () => Get.toNamed(AppRoute.fursaZoneScreen),
+          onTap: () => Get.to(() => const StudentCampusFursaZone()),
           borderRadius: BorderRadius.circular(3.radius),
           child: Container(
             height: 60.height,

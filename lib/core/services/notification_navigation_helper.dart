@@ -1,8 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/core/services/user_role_service.dart';
 import 'package:msollaally/feature/pro_partners/fursa_zone/fusra_details/screens/fursa_details_main_screen.dart';
+import 'package:msollaally/feature/student/campus/campus_home/widgets/student_campus_fursa_zone/fursa_zone_screen/student_campus_fursa_zone.dart';
 import 'package:msollaally/feature/student/campus/chat/screen/chat_screen.dart';
+import 'package:msollaally/feature/student/career/gigs/screen/gig_details.dart';
+import 'package:msollaally/feature/student/career/gigs/screen/gigs_screen.dart';
 import 'package:msollaally/feature/student/notification/model/student_notification_model.dart';
 import 'package:msollaally/routes/app_route.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -58,10 +63,18 @@ class NotificationNavigationHelper {
     }
 
     final type = notification.type.toLowerCase();
-    if (type.contains('competition') ||
+    if (SubscriptionPlanService.isSubscriptionLifecycleEvent(
+      notification.type,
+    )) {
+      return true;
+    }
+    if (type.contains('fursa_qna') ||
+        type.contains('gig') ||
+        type.contains('competition') ||
         type.contains('campaign') ||
         type.contains('event') ||
         type.contains('task') ||
+        type.contains('subscription') ||
         type.contains('job')) {
       return true;
     }
@@ -88,10 +101,66 @@ class NotificationNavigationHelper {
       '🔔 [NotificationNav] rawUrl: $rawUrl, entityType: $entityType, entityId: $rawEntityId, notifType: $notifType',
     );
 
+    // 0. Handle Subscription & Free Trial Lifecycle Notifications
+    if (SubscriptionPlanService.isSubscriptionLifecycleEvent(
+          notification.type,
+        ) ||
+        entityType == 'subscription' ||
+        notifType.contains('subscription') ||
+        (rawUrl != null && rawUrl.contains('subscription'))) {
+      await SubscriptionPlanService.instance.fetchCurrentSubscription();
+      Get.toNamed(AppRoute.studentupgrade);
+      return;
+    }
+
     // 1. Check if external web URL
     if (rawUrl != null && _isWebUrl(rawUrl)) {
       final launched = await _launchWebUrl(rawUrl);
       if (launched) return;
+    }
+
+    // 1b. Handle Fursa Zone 1-on-1 Q&A Live Chat (entityType: "fursa_qna")
+    Map<String, dynamic> meta = {};
+    final rawMeta = data['metadata'];
+    if (rawMeta is Map) {
+      meta = Map<String, dynamic>.from(rawMeta);
+    } else if (rawMeta is String && rawMeta.trim().startsWith('{')) {
+      try {
+        meta = Map<String, dynamic>.from(jsonDecode(rawMeta) as Map);
+      } catch (_) {}
+    }
+    final metaType = (meta['type'] ?? '').toString().toLowerCase().trim();
+    if (entityType == 'fursa_qna' ||
+        notifType == 'fursa_qna' ||
+        metaType == 'fursa_qna' ||
+        (rawUrl != null && rawUrl.contains('qna'))) {
+      final compId =
+          meta['competitionId'] ??
+          data['competitionId'] ??
+          rawEntityId ??
+          _extractIdFromUrl(rawUrl, 'competitions');
+      final threadId =
+          (meta['threadId'] ?? data['threadId'])?.toString();
+      navigateToFursaQna(competitionId: compId, threadId: threadId);
+      return;
+    }
+
+    // 1c. Handle Student Gigs (type: "gig_posted" / entityType: "gig")
+    if (entityType == 'gig' ||
+        notifType == 'gig_posted' ||
+        notifType.contains('gig') ||
+        metaType == 'gig_posted' ||
+        (rawUrl != null &&
+            (rawUrl.contains('/gig/') || rawUrl.contains('/gigs/')))) {
+      final gigId =
+          data['gigId'] ??
+          data['gig_id'] ??
+          meta['gigId'] ??
+          rawEntityId ??
+          _extractIdFromUrl(rawUrl, 'gig') ??
+          _extractIdFromUrl(rawUrl, 'gigs');
+      navigateToGigDetails(gigId);
+      return;
     }
 
     // 2. Handle Competition
@@ -248,22 +317,60 @@ class NotificationNavigationHelper {
     Get.snackbar('Notice', 'Could not open link');
   }
 
+  static void navigateToGigDetails(dynamic gigId) {
+    final parsedId =
+        gigId != null ? int.tryParse(gigId.toString().trim()) : null;
+    if (parsedId != null && parsedId > 0) {
+      Get.to(
+        () => GigDetailScreen(gigId: parsedId),
+        arguments: parsedId,
+      );
+    } else {
+      Get.to(() => const GigScreen(showBackButton: true));
+    }
+  }
+
+  static void navigateToFursaQna({
+    dynamic competitionId,
+    String? threadId,
+  }) {
+    final parsedId =
+        competitionId != null ? int.tryParse(competitionId.toString()) : null;
+    if (UserRoleService.isProPartners) {
+      if (parsedId != null) {
+        Get.to(
+          () => FursaDetailsMainScreen(
+            initialTabIndex: 1,
+            initialQnaThreadId: threadId,
+          ),
+          arguments: parsedId,
+        );
+      } else {
+        Get.toNamed(AppRoute.proPartnersFursaZone);
+      }
+    } else {
+      Get.to(
+        () => StudentCampusFursaZone(
+          initialCompetitionId: parsedId,
+          openQnaOnLoad: true,
+          initialThreadId: threadId,
+        ),
+      );
+    }
+  }
+
   static void _navigateToCompetition(dynamic competitionId) {
     final parsedId =
         competitionId != null ? int.tryParse(competitionId.toString()) : null;
 
     if (UserRoleService.isProPartners) {
       if (parsedId != null) {
-        Get.to(() => FursaDetailsMainScreen(), arguments: parsedId);
+        Get.to(() => const FursaDetailsMainScreen(), arguments: parsedId);
       } else {
         Get.toNamed(AppRoute.proPartnersFursaZone);
       }
     } else {
-      if (parsedId != null) {
-        Get.toNamed(AppRoute.studentQuizCompetition, arguments: parsedId);
-      } else {
-        Get.toNamed(AppRoute.fursaZoneScreen);
-      }
+      Get.to(() => StudentCampusFursaZone(initialCompetitionId: parsedId));
     }
   }
 

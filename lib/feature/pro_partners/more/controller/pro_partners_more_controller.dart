@@ -43,6 +43,7 @@ class ProPartnersMoreController extends GetxController {
   String? get referCode => me.value?.referCode;
 
   var options = <ProPartnerProfileOptions>[
+    ProPartnerProfileOptions(title: "Student Gigs"),
     ProPartnerProfileOptions(title: "Settings"),
     ProPartnerProfileOptions(title: "Help & Support"),
     ProPartnerProfileOptions(title: "Send Feedback"),

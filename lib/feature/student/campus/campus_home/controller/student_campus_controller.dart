@@ -9,6 +9,7 @@ import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/leaderboard_model.dart';
 import 'package:msollaally/core/const/images_path.dart';
+import 'package:msollaally/feature/student/campus/campus_home/model/fursa_integration_models.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/student_campus_friends_for_you_model.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/student_campus_fursa_zone_model.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/union_model.dart';
@@ -123,9 +124,22 @@ class StudentCampusController extends GetxController
 
   final fursaTasks = <FursaTask>[].obs;
   final competitionsList = <CompetitionModel>[].obs;
+  final selectedCompetitionIndex = 0.obs;
+  final activeStudentState = Rxn<FursaStudentStateModel>();
+  final isLoadingStudentState = false.obs;
+  final isLoadingLeaderboard = false.obs;
   final isLoadingFursaZone = true.obs;
   final fursaZoneBannerImage = ''.obs;
   final fursaZoneSponsorImage = ''.obs;
+
+  CompetitionModel? get activeCompetition {
+    if (competitionsList.isEmpty) return null;
+    final idx = selectedCompetitionIndex.value;
+    if (idx < 0 || idx >= competitionsList.length) {
+      return competitionsList.first;
+    }
+    return competitionsList[idx];
+  }
 
   final thisWeekWinnersList = <WinnerModel>[].obs;
   final lastWeekWinnersList = <WinnerModel>[].obs;
@@ -764,103 +778,201 @@ class StudentCampusController extends GetxController
     super.onClose();
   }
 
-  Future<void> loadFursaZoneData() async {
+  Future<void> loadFursaZoneData({
+    bool fetchStudentState = false,
+    int? initialCompetitionId,
+  }) async {
     try {
       isLoadingFursaZone.value = true;
       final competitions = await _fursaService.fetchCompetitions();
+      competitionsList.assignAll(competitions);
+
       if (competitions.isNotEmpty) {
-        competitionsList.assignAll(competitions);
-        final firstComp = competitions.first;
-        if (firstComp.promoImageLink != null && firstComp.promoImageLink!.isNotEmpty) {
-          fursaZoneBannerImage.value = firstComp.promoImageLink!;
-        }
-        if (firstComp.logo != null && firstComp.logo!.isNotEmpty) {
-          fursaZoneSponsorImage.value = firstComp.logo!;
-        }
-        
-        _fursaService.performBonusCheckIn(firstComp.id).then((_) {
-          _fursaService.fetchBonusStatus(firstComp.id).then((status) {
-            if (status != null) {
-              final bonusesList = (status['bonuses'] as List?)
-                      ?.map((e) => BonusDataModel.fromJson(e))
-                      .toList() ??
-                  [];
-              bonusData.assignAll(bonusesList);
-              
-              for (var bonus in bonusesList) {
-                if (bonus.type == 'SOCIAL_SHARE' && bonus.claimed) {
-                  setBonusItemEarned('share_social_media', true);
-                } else if (bonus.type == 'LOGIN_STREAK' && bonus.claimed) {
-                  setBonusItemEarned('daily_login_streak', true);
-                } else if (bonus.type == 'EARLY_COMPLETION' && bonus.claimed) {
-                  setBonusItemEarned('early_completion_bonus', true);
-                }
-              }
-
-              final loginStreak = status['loginStreak'];
-              if (loginStreak != null) {
-                loginStreakDays.value = loginStreak['currentStreak'] ?? 0;
-                loginCheckedInToday.value = loginStreak['checkedInToday'] ?? false;
-              }
-            }
-          }).catchError((e) {
-            debugPrint('Error fetching bonus status: $e');
-          });
-        }).catchError((e) {
-          debugPrint('Error performing background check-in: $e');
-        });
-
-        // Sync learning progress
-        try {
-          if (firstComp.isRegistered && firstComp.registrationId != null) {
-            final regId = firstComp.registrationId!;
-            
-            final progress = await _fursaService.fetchLearningProgress(regId);
-            
-            // Also sync the registration progress to DialogboxController so it gets dynamic timers
-            if (Get.isRegistered<DialogboxController>()) {
-              Get.find<DialogboxController>().syncRegistrationProgress(firstComp, progress);
-            }
-
-            if (progress != null) {
-              taskCompleted['video_task'] = progress['hasWatchedVideo'] ?? false;
-              taskCompleted['brochure_task'] = progress['hasReadBrochure'] ?? false;
-              taskCompleted['chat_task'] = progress['hasCompletedQnA'] ?? false;
-              
-              // Phase completion states
-              taskCompleted['learning_phase_completed'] = progress['hasCompletedLearning'] ?? false;
-              taskCompleted['qualification_phase_completed'] = progress['hasCompletedQualification'] ?? false;
-              taskCompleted['final_phase_completed'] = progress['hasCompletedFinal'] ?? false;
-              
-              taskCompleted.refresh();
-            }
-          } else {
-             // Reset dialogbox controller data if not registered
-             if (Get.isRegistered<DialogboxController>()) {
-                Get.find<DialogboxController>().syncRegistrationProgress(firstComp, null);
-             }
+        int targetIndex = selectedCompetitionIndex.value;
+        if (initialCompetitionId != null) {
+          final foundIdx = competitions.indexWhere(
+            (c) => c.id == initialCompetitionId,
+          );
+          if (foundIdx != -1) {
+            targetIndex = foundIdx;
           }
-        } catch (e) {
-          debugPrint('Error syncing learning progress: $e');
         }
+        if (targetIndex < 0 || targetIndex >= competitions.length) {
+          targetIndex = 0;
+        }
+        selectedCompetitionIndex.value = targetIndex;
+        final comp = competitions[targetIndex];
+        _applyCompetitionBranding(comp);
+
+        if (fetchStudentState) {
+          await openCompetitionStudentState(comp.id);
+        }
+      } else {
+        activeStudentState.value = null;
+        fursaTasks.clear();
+        thisWeekWinnersList.clear();
+        lastWeekWinnersList.clear();
+        topSchoolsList.clear();
+        thisWeekLeaderboardList.clear();
+        allTimeLeaderboardList.clear();
       }
-      
-      fursaTasks.clear();
-      thisWeekWinnersList.clear();
-      lastWeekWinnersList.clear();
-      topSchoolsList.clear();
-      thisWeekLeaderboardList.clear();
-      allTimeLeaderboardList.clear();
     } catch (e) {
       debugPrint('Error loading fursa data: $e');
-      fursaTasks.clear();
-      thisWeekWinnersList.clear();
-      lastWeekWinnersList.clear();
-      topSchoolsList.clear();
-      thisWeekLeaderboardList.clear();
-      allTimeLeaderboardList.clear();
     } finally {
       isLoadingFursaZone.value = false;
+    }
+  }
+
+  void _applyCompetitionBranding(CompetitionModel comp) {
+    fursaZoneBannerImage.value =
+        (comp.promoImageLink != null && comp.promoImageLink!.isNotEmpty)
+        ? comp.promoImageLink!
+        : '';
+    fursaZoneSponsorImage.value =
+        (comp.logo != null && comp.logo!.isNotEmpty) ? comp.logo! : '';
+  }
+
+  Future<void> selectCompetition(int index) async {
+    if (index < 0 || index >= competitionsList.length) return;
+    selectedCompetitionIndex.value = index;
+    final comp = competitionsList[index];
+    _applyCompetitionBranding(comp);
+    await openCompetitionStudentState(comp.id);
+  }
+
+  /// Calls GET /competitions/:id/student-state (atomically increments reachCount once per student view)
+  /// and synchronizes all authoritative server flags, bonus status, and leaderboard.
+  Future<FursaStudentStateModel?> openCompetitionStudentState([
+    int? competitionId,
+  ]) async {
+    final comp = competitionId != null
+        ? competitionsList.firstWhereOrNull((c) => c.id == competitionId) ??
+              activeCompetition
+        : activeCompetition;
+    final targetId = competitionId ?? comp?.id;
+    if (targetId == null || targetId <= 0) return null;
+
+    isLoadingStudentState.value = true;
+    try {
+      final fallbackStage = comp != null
+          ? (comp.currentStage.isNotEmpty ? comp.currentStage : comp.status)
+          : '';
+      final state = await _fursaService.fetchCompetitionStudentState(
+        targetId,
+        fallbackStage: fallbackStage,
+      );
+      if (state != null) {
+        activeStudentState.value = state;
+        _syncStateFlags(comp, state);
+      }
+
+      // Refresh bonus check-in + status and leaderboard in background
+      unawaited(
+        refreshBonusStatus(competitionId: targetId, checkInFirst: true),
+      );
+      unawaited(fetchLeaderboardData(targetId));
+      return state;
+    } catch (e) {
+      debugPrint('Error opening competition student state: $e');
+      return null;
+    } finally {
+      isLoadingStudentState.value = false;
+    }
+  }
+
+  void _syncStateFlags(
+    CompetitionModel? comp,
+    FursaStudentStateModel state,
+  ) {
+    final reg = state.registration;
+    taskCompleted['video_task'] = reg.hasWatchedVideo;
+    taskCompleted['brochure_task'] = reg.hasReadBrochure;
+    taskCompleted['chat_task'] = reg.hasCompletedQnA;
+    taskCompleted['learning_phase_completed'] = reg.hasCompletedLearning;
+    taskCompleted['qualification_phase_completed'] =
+        reg.hasPassedQualification || reg.hasAttemptedQualification;
+    taskCompleted['final_phase_completed'] = reg.hasCompletedWeeklyFinal;
+    taskCompleted.refresh();
+
+    if (Get.isRegistered<DialogboxController>()) {
+      Get.find<DialogboxController>().syncFromStudentState(comp, state);
+    }
+  }
+
+  Future<void> refreshBonusStatus({
+    int? competitionId,
+    bool checkInFirst = false,
+  }) async {
+    final compId = competitionId ?? activeCompetition?.id;
+    if (compId == null) return;
+    try {
+      if (checkInFirst) {
+        await _fursaService.performBonusCheckIn(compId);
+      }
+      final status = await _fursaService.fetchBonusStatus(compId);
+      if (status != null) {
+        final bonusesList =
+            (status['bonuses'] as List?)
+                ?.whereType<Map>()
+                .map((e) => BonusDataModel.fromJson(Map<String, dynamic>.from(e)))
+                .toList() ??
+            [];
+        bonusData.assignAll(bonusesList);
+        bonusItemEarned.clear();
+
+        for (final bonus in bonusesList) {
+          final upper = bonus.type.toUpperCase();
+          if (upper == 'SOCIAL_SHARE' && bonus.claimed) {
+            setBonusItemEarned('share_social_media', true);
+          } else if (upper == 'LOGIN_STREAK' && bonus.claimed) {
+            setBonusItemEarned('daily_login_streak', true);
+          } else if (upper == 'EARLY_COMPLETION' && bonus.claimed) {
+            setBonusItemEarned('early_completion_bonus', true);
+          } else if (upper == 'REFERRAL' && bonus.claimed) {
+            setBonusItemEarned('refer_friend_bonus', true);
+          }
+        }
+
+        final loginStreak = status['loginStreak'];
+        if (loginStreak is Map) {
+          loginStreakDays.value =
+              int.tryParse('${loginStreak['currentStreak'] ?? 0}') ?? 0;
+          loginCheckedInToday.value = loginStreak['checkedInToday'] == true;
+        }
+      }
+    } catch (e) {
+      debugPrint('Error refreshing bonus status: $e');
+    }
+  }
+
+  Future<bool> referFriendToCompetition(int referredUserId) async {
+    final compId = activeCompetition?.id;
+    if (compId == null) return false;
+
+    int? myUserId;
+    if (Get.isRegistered<StudentProfileController>()) {
+      myUserId = Get.find<StudentProfileController>().userId.value;
+    }
+    if (myUserId != null && myUserId > 0 && referredUserId == myUserId) {
+      EasyLoading.showError('Self-referrals are not allowed.');
+      return false;
+    }
+
+    EasyLoading.show(status: 'Sending referral...');
+    final res = await _fursaService.referFriendToCompetition(
+      competitionId: compId,
+      referredUserId: referredUserId,
+    );
+    EasyLoading.dismiss();
+    if (res.success) {
+      setBonusItemEarned('refer_friend_bonus', true);
+      EasyLoading.showSuccess(res.message ?? 'Friend referred successfully!');
+      await refreshBonusStatus(competitionId: compId);
+      await openCompetitionStudentState(compId);
+      return true;
+    } else {
+      EasyLoading.showError(res.message ?? 'Unable to refer this user.');
+      return false;
     }
   }
 
@@ -937,8 +1049,49 @@ class StudentCampusController extends GetxController
     onTaskCompleted?.call();
   }
 
-  Future<void> fetchLeaderboardData() async {
-    // Intentionally empty.
+  Future<void> fetchLeaderboardData([int? competitionId]) async {
+    final compId = competitionId ?? activeCompetition?.id;
+    if (compId == null) return;
+    isLoadingLeaderboard.value = true;
+    try {
+      int? myId;
+      if (Get.isRegistered<StudentProfileController>()) {
+        myId = Get.find<StudentProfileController>().userId.value;
+      }
+
+      final results = await Future.wait([
+        _fursaService.fetchCompetitionLeaderboard(
+          competitionId: compId,
+          quizType: 'WEEKLY_FINAL',
+          limit: 50,
+        ),
+        _fursaService.fetchCompetitionLeaderboard(
+          competitionId: compId,
+          quizType: 'QUALIFICATION',
+          limit: 50,
+        ),
+      ]);
+
+      List<StudentCampusLeaderboardModel> markCurrent(
+        List<StudentCampusLeaderboardModel> list,
+      ) {
+        if (myId == null || myId <= 0) return list;
+        return list
+            .map(
+              (item) => item.userId == myId
+                  ? item.copyWith(isCurrentUser: true)
+                  : item,
+            )
+            .toList();
+      }
+
+      thisWeekLeaderboardList.assignAll(markCurrent(results[0]));
+      allTimeLeaderboardList.assignAll(markCurrent(results[1]));
+    } catch (e) {
+      debugPrint('Error fetching leaderboard data: $e');
+    } finally {
+      isLoadingLeaderboard.value = false;
+    }
   }
 
   // Static leaderboard mock generators removed
@@ -949,8 +1102,9 @@ class StudentCampusController extends GetxController
       bonusItemEarned[key] = earned;
 
   Future<void> claimBonusPoints(String key) async {
-    if (competitionsList.isEmpty) return;
-    final compId = competitionsList.first.id;
+    final comp = activeCompetition;
+    if (comp == null) return;
+    final compId = comp.id;
 
     if (key == 'share_social_media') {
       final link = "https://nodmac.com/competition/$compId";

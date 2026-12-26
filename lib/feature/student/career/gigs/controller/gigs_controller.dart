@@ -6,11 +6,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/end_points.dart';
+import 'package:msollaally/core/services/network_caller.dart';
+import 'package:msollaally/core/services/share_preferrance_helper.dart';
+import 'package:msollaally/core/services/user_role_service.dart';
+import 'package:msollaally/feature/recruiter/chat/screen/recruiter_chat_screen.dart';
+import 'package:msollaally/feature/student/campus/chat/screen/chat_screen.dart';
+import 'package:msollaally/routes/app_route.dart';
 
 import '../model/gigs_model.dart';
-import '../../../../../core/services/end_points.dart';
-import '../../../../../core/services/network_caller.dart';
-import '../../../../../core/services/share_preferrance_helper.dart';
 
 class GigsController extends GetxController {
   final _networkCaller = NetworkCaller();
@@ -54,6 +58,8 @@ class GigsController extends GetxController {
   var selectedCurrency = 'TZS'.obs;
   var selectedStatus = 'active'.obs;
 
+  bool get canManageOwnGigs => UserRoleService.isStudent;
+
   @override
   void onInit() {
     super.onInit();
@@ -67,8 +73,13 @@ class GigsController extends GetxController {
 
   Future<void> _initData() async {
     currentUserId.value = await getCurrentUserId();
-    fetchAllGigs();
-    fetchMyGigs();
+    await fetchAllGigs();
+    if (UserRoleService.isStudent) {
+      await fetchMyGigs();
+    } else {
+      myGigs.clear();
+      filteredMyGigs.clear();
+    }
   }
 
   @override
@@ -107,13 +118,17 @@ class GigsController extends GetxController {
       }
       final decoded = utf8.decode(base64Decode(payload));
       final data = jsonDecode(decoded) as Map<String, dynamic>;
-      final idNum = data['userID'] ?? data['id'] ?? data['userId'] ?? data['sub'];
-      return (idNum as num?)?.toInt() ?? int.tryParse(idNum?.toString() ?? '') ?? -1;
+      final idNum =
+          data['userID'] ?? data['id'] ?? data['userId'] ?? data['sub'];
+      return (idNum as num?)?.toInt() ??
+          int.tryParse(idNum?.toString() ?? '') ??
+          -1;
     } catch (_) {
       return -1;
     }
   }
 
+  /// GET /gig/all (Accessible to Students, Pro-Partners, Recruiters, and Faculty)
   Future<void> fetchAllGigs() async {
     isLoading.value = true;
     errorMessage.value = '';
@@ -124,10 +139,13 @@ class GigsController extends GetxController {
         token: 'Bearer $token',
       );
       if (result.isSuccess) {
-        final List<dynamic> data =
-            result.responseData['data'] as List<dynamic>? ?? [];
+        final raw = result.responseData;
+        final List<dynamic> data = raw is Map && raw['data'] is List
+            ? raw['data'] as List<dynamic>
+            : (raw is List ? raw : []);
         gigs.value = data
-            .map((e) => GigsModel.fromJson(e as Map<String, dynamic>))
+            .whereType<Map>()
+            .map((e) => GigsModel.fromJson(Map<String, dynamic>.from(e)))
             .toList();
         _applySearch();
       } else {
@@ -140,7 +158,14 @@ class GigsController extends GetxController {
     }
   }
 
+  /// GET /gig/my-gigs (Students ONLY)
   Future<void> fetchMyGigs() async {
+    if (!UserRoleService.isStudent) {
+      myGigs.clear();
+      filteredMyGigs.clear();
+      return;
+    }
+
     isMyGigsLoading.value = true;
     myGigsErrorMessage.value = '';
     try {
@@ -150,19 +175,25 @@ class GigsController extends GetxController {
         token: 'Bearer $token',
       );
       if (result.isSuccess) {
-        final dynamic raw = result.responseData['data'] ?? result.responseData;
+        final dynamic raw = result.responseData is Map
+            ? (result.responseData['data'] ?? result.responseData)
+            : result.responseData;
         final List<dynamic> data = raw is List ? raw : [];
         final parsed = data
-            .map((e) => GigsModel.fromJson(e as Map<String, dynamic>))
+            .whereType<Map>()
+            .map((e) => GigsModel.fromJson(Map<String, dynamic>.from(e)))
             .toList();
         if (currentUserId.value != -1) {
-          myGigs.value = parsed.where((g) => g.author?.id == currentUserId.value).toList();
+          myGigs.value = parsed
+              .where(
+                (g) => g.author == null || g.author?.id == currentUserId.value,
+              )
+              .toList();
         } else {
           myGigs.value = parsed;
         }
         _applySearch();
       } else {
-        // Fallback: If my-gigs endpoint returns error/404, filter locally by logged in user ID
         _fallbackFilterMyGigs();
       }
     } catch (e) {
@@ -170,6 +201,145 @@ class GigsController extends GetxController {
     } finally {
       isMyGigsLoading.value = false;
     }
+  }
+
+  /// GET /gig/:id (Used by View Details, Chat Gig Banner, and gig_posted Push Notifications)
+  Future<GigsModel?> fetchGigById(int gigId) async {
+    if (gigId <= 0) return null;
+    try {
+      final token = await _prefs.getAccessToken();
+      final result = await _networkCaller.getRequest(
+        Urls.getGigById(gigId),
+        token: 'Bearer $token',
+      );
+      if (result.isSuccess && result.responseData != null) {
+        final raw = result.responseData;
+        final map = raw is Map && raw['data'] is Map
+            ? Map<String, dynamic>.from(raw['data'] as Map)
+            : (raw is Map ? Map<String, dynamic>.from(raw) : null);
+        if (map != null) {
+          return GigsModel.fromJson(map);
+        }
+      }
+    } catch (e) {
+      log('fetchGigById error: $e', name: 'GigsController');
+    }
+    return gigs.firstWhereOrNull((g) => g.gigId == gigId) ??
+        myGigs.firstWhereOrNull((g) => g.gigId == gigId);
+  }
+
+  /// POST /gig/:gigId/chat — Isolated Per-Gig Private 1-on-1 Chat across all 4 roles
+  Future<void> startOrOpenGigChat(GigsModel gig) async {
+    final gigId = gig.gigId;
+    final author = gig.author;
+    if (gigId == null || gigId <= 0) {
+      EasyLoading.showError('Invalid gig ID.');
+      return;
+    }
+
+    final myId = currentUserId.value > 0
+        ? currentUserId.value
+        : await getCurrentUserId();
+    if (author != null && author.id > 0 && author.id == myId) {
+      Get.snackbar(
+        'Notice',
+        'This is your own gig.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      return;
+    }
+
+    EasyLoading.show(status: 'Opening gig chat...');
+    try {
+      final token = await _prefs.getAccessToken();
+      final result = await _networkCaller.postJsonRequest(
+        Urls.startGigChat(gigId),
+        body: const <String, dynamic>{},
+        token: 'Bearer $token',
+      );
+      EasyLoading.dismiss();
+
+      if (!result.isSuccess) {
+        EasyLoading.showError(
+          result.errorMessage.isNotEmpty
+              ? result.errorMessage
+              : 'Failed to start gig chat.',
+        );
+        return;
+      }
+
+      final raw = result.responseData;
+      final data = raw is Map && raw['data'] is Map
+          ? Map<String, dynamic>.from(raw['data'] as Map)
+          : (raw is Map
+                ? Map<String, dynamic>.from(raw)
+                : <String, dynamic>{});
+
+      final chatId = int.tryParse('${data['id'] ?? data['chatId'] ?? ''}');
+      if (chatId == null || chatId <= 0) {
+        EasyLoading.showError('Unable to resolve gig chat thread.');
+        return;
+      }
+
+      Map<String, dynamic> gigContextMap;
+      if (data['gigContext'] is Map) {
+        gigContextMap = Map<String, dynamic>.from(data['gigContext'] as Map);
+      } else {
+        gigContextMap = GigChatContextModel(
+          gigId: gigId,
+          title: gig.title,
+          price: gig.price,
+          currency: gig.currency,
+          thumbnail: gig.documents.isNotEmpty ? gig.documents.first : null,
+          status: gig.status ?? 'active',
+        ).toJson();
+      }
+
+      final sellerName = author?.displayName ?? 'Student Seller';
+      final chatArgs = <String, dynamic>{
+        'chatId': chatId,
+        if (author != null && author.id > 0) ...{
+          'receiverId': author.id,
+          'reciverId': author.id.toString(),
+          'receiverIds': <int>[author.id],
+        },
+        'name': sellerName,
+        'chatName': sellerName,
+        'isGroup': false,
+        'contextType': 'gig',
+        'contextId': gigId,
+        'gigId': gigId,
+        'gigContext': gigContextMap,
+      };
+
+      if (UserRoleService.isTeacher) {
+        Get.toNamed(AppRoute.teacherChatScreen, arguments: chatArgs);
+      } else if (UserRoleService.isProPartners) {
+        Get.toNamed(AppRoute.proPartnersChat, arguments: chatArgs);
+      } else if (UserRoleService.isRecruiter) {
+        Get.to(() => RecruiterChatScreen(), arguments: chatArgs);
+      } else {
+        Get.to(() => CampusChatScreen(), arguments: chatArgs);
+      }
+    } catch (e) {
+      EasyLoading.dismiss();
+      EasyLoading.showError('Could not open gig chat. Please try again.');
+    }
+  }
+
+  /// Opens the Student Author's Public Profile screen using author.id
+  void openAuthorProfile(GigAuthor? author) {
+    if (author == null || author.id <= 0) return;
+    if (UserRoleService.isStudent &&
+        currentUserId.value > 0 &&
+        author.id == currentUserId.value) {
+      Get.toNamed(AppRoute.studentProfilePage);
+      return;
+    }
+    Get.toNamed(
+      AppRoute.studentCampusPublicProfile,
+      arguments: author.id,
+    );
   }
 
   void _fallbackFilterMyGigs() {
@@ -184,6 +354,7 @@ class GigsController extends GetxController {
   }
 
   Future<void> toggleGigStatus(int gigId, String newStatus) async {
+    if (!UserRoleService.isStudent) return;
     try {
       EasyLoading.show(status: 'Updating status...');
       final token = await _prefs.getAccessToken();
@@ -197,23 +368,8 @@ class GigsController extends GetxController {
         void updateInList(RxList<GigsModel> list) {
           final idx = list.indexWhere((g) => g.gigId == gigId);
           if (idx != -1) {
-            final old = list[idx];
-            list[idx] = GigsModel(
-              gigId: old.gigId,
-              title: old.title,
-              description: old.description,
-              price: old.price,
-              currency: old.currency,
-              pricingType: old.pricingType,
-              locationType: old.locationType,
-              address: old.address,
-              country: old.country,
-              city: old.city,
-              tags: old.tags,
-              documents: old.documents,
+            list[idx] = list[idx].copyWith(
               status: newStatus,
-              author: old.author,
-              createdAt: old.createdAt,
               updatedAt: DateTime.now().toIso8601String(),
             );
           }
@@ -244,7 +400,9 @@ class GigsController extends GetxController {
           g.description.toLowerCase().contains(query) ||
           g.tags.any((t) => t.toLowerCase().contains(query)) ||
           g.city.toLowerCase().contains(query) ||
-          g.country.toLowerCase().contains(query);
+          g.country.toLowerCase().contains(query) ||
+          (g.author?.displayName.toLowerCase().contains(query) ?? false) ||
+          (g.author?.university?.name.toLowerCase().contains(query) ?? false);
     }
 
     filteredGigs.assignAll(gigs.where(matches).toList());
@@ -322,6 +480,10 @@ class GigsController extends GetxController {
   void removeTag(String tag) => tags.remove(tag);
 
   Future<void> createGig() async {
+    if (!UserRoleService.isStudent) {
+      EasyLoading.showError('Only students can post gigs.');
+      return;
+    }
     if (!_validateForm()) return;
 
     isSubmitting.value = true;
@@ -336,14 +498,23 @@ class GigsController extends GetxController {
 
       if (result.isSuccess) {
         final newGig = GigsModel.fromJson(
-          result.responseData['data'] as Map<String, dynamic>,
+          Map<String, dynamic>.from(result.responseData['data'] as Map),
         );
-        gigs.insert(0, newGig);
         myGigs.insert(0, newGig);
+        if (newGig.isPubliclyVisible &&
+            (newGig.status ?? 'active').toLowerCase() == 'active') {
+          gigs.insert(0, newGig);
+        }
         _applySearch();
         resetForm();
         Get.back();
-        EasyLoading.showSuccess('Gig created successfully!');
+        if (newGig.needsModerationAttention) {
+          EasyLoading.showInfo(
+            '${newGig.moderationBadgeLabel}: Check My Gigs for details.',
+          );
+        } else {
+          EasyLoading.showSuccess('Gig created successfully!');
+        }
       } else {
         EasyLoading.showError(result.errorMessage);
       }
@@ -356,6 +527,10 @@ class GigsController extends GetxController {
   }
 
   Future<void> updateGig(int gigId) async {
+    if (!UserRoleService.isStudent) {
+      EasyLoading.showError('Only students can update gigs.');
+      return;
+    }
     if (!_validateForm()) return;
 
     isSubmitting.value = true;
@@ -370,21 +545,40 @@ class GigsController extends GetxController {
 
       if (result.isSuccess) {
         final updated = GigsModel.fromJson(
-          result.responseData['data'] as Map<String, dynamic>,
+          Map<String, dynamic>.from(result.responseData['data'] as Map),
         );
-        void updateInList(RxList<GigsModel> list) {
-          final idx = list.indexWhere((g) => g.gigId == gigId);
-          if (idx != -1) {
-            list[idx] = updated;
-            list.refresh();
-          }
+
+        final myIdx = myGigs.indexWhere((g) => g.gigId == gigId);
+        if (myIdx != -1) {
+          myGigs[myIdx] = updated;
+          myGigs.refresh();
+        } else {
+          myGigs.insert(0, updated);
         }
-        updateInList(gigs);
-        updateInList(myGigs);
+
+        final pubIdx = gigs.indexWhere((g) => g.gigId == gigId);
+        if (updated.isPubliclyVisible &&
+            (updated.status ?? 'active').toLowerCase() == 'active') {
+          if (pubIdx != -1) {
+            gigs[pubIdx] = updated;
+            gigs.refresh();
+          } else {
+            gigs.insert(0, updated);
+          }
+        } else if (pubIdx != -1) {
+          gigs.removeAt(pubIdx);
+        }
+
         _applySearch();
         resetForm();
         Get.back();
-        EasyLoading.showSuccess('Gig updated successfully!');
+        if (updated.needsModerationAttention) {
+          EasyLoading.showInfo(
+            '${updated.moderationBadgeLabel}: Check My Gigs for details.',
+          );
+        } else {
+          EasyLoading.showSuccess('Gig updated successfully!');
+        }
       } else {
         EasyLoading.showError(result.errorMessage);
       }
@@ -396,6 +590,7 @@ class GigsController extends GetxController {
   }
 
   Future<void> deleteGig(int gigId) async {
+    if (!UserRoleService.isStudent) return;
     EasyLoading.show(status: 'Deleting...');
     try {
       final token = await _prefs.getAccessToken();

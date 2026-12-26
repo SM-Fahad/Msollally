@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:msollaally/core/common/styles/global_text_style.dart';
 import 'package:msollaally/core/const/appcolors.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/student/career/cv/controller/cv_controller.dart';
 import 'package:msollaally/feature/student/career/cv/screen/cv_screen.dart';
+import 'package:msollaally/routes/app_route.dart';
 
 class CvDetailScreen extends StatefulWidget {
   final String cvId;
@@ -45,7 +47,18 @@ class _CvDetailScreenState extends State<CvDetailScreen> {
           IconButton(
             icon: const Icon(Icons.download_rounded, color: AppColors.primaryButtonColor),
             tooltip: 'Download CV',
-            onPressed: () => _cvController.downloadCvById(widget.cvId),
+            onPressed: () {
+              final planService = SubscriptionPlanService.instance;
+              if (!planService.guardPermission(
+                allowed: planService.canCreateAndDownloadCv,
+                featureKey: 'createAndDownloadCV',
+                message:
+                    'Your current plan does not allow downloading CVs. Please upgrade to Premium.',
+              )) {
+                return;
+              }
+              _cvController.downloadCvById(widget.cvId);
+            },
           ),
           IconButton(
             icon: const Icon(Icons.edit_outlined, color: AppColors.primaryButtonColor),
@@ -129,6 +142,51 @@ class _CvDetailScreenState extends State<CvDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Obx(() {
+                  final planService = SubscriptionPlanService.instance;
+                  if (!planService.isCvWatermarkEnabled) {
+                    return const SizedBox.shrink();
+                  }
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFF59E0B)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.branding_watermark_outlined,
+                          color: Color(0xFFB45309),
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Downloaded PDFs include a LinkYetu watermark on your ${planService.planName.value} plan.',
+                            style: getTextStyle(
+                              fontSize: 12.5,
+                              color: const Color(0xFF92400E),
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => Get.toNamed(AppRoute.studentupgrade),
+                          child: Text(
+                            'Remove',
+                            style: getTextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: const Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
                 // Header Profile Card
                 Container(
                   width: double.infinity,

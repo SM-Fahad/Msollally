@@ -19,6 +19,10 @@ class PriceOption {
   final String billingInterval;
   final int durationInDays;
   final String formattedCharge;
+  final String? appleProductId;
+  final String? googleProductId;
+  final String? googleBasePlanId;
+  final RxnString storeDisplayPrice;
 
   PriceOption({
     required this.id,
@@ -27,7 +31,20 @@ class PriceOption {
     required this.billingInterval,
     required this.durationInDays,
     required this.formattedCharge,
-  });
+    this.appleProductId,
+    this.googleProductId,
+    this.googleBasePlanId,
+    String? initialStoreDisplayPrice,
+  }) : storeDisplayPrice = RxnString(initialStoreDisplayPrice);
+
+  String get displayCharge {
+    final storePrice = storeDisplayPrice.value?.trim();
+    if (storePrice != null && storePrice.isNotEmpty) {
+      final intervalSuffix = billingInterval.isEmpty ? '' : '/$billingInterval';
+      return '$storePrice$intervalSuffix';
+    }
+    return formattedCharge;
+  }
 }
 
 class StudentCreateTaskUpgradeModel {
@@ -57,7 +74,7 @@ class StudentCreateTaskUpgradeModel {
         selectedPrice = Rxn<PriceOption>(initialSelectedPrice);
 
   int? get priceId => selectedPrice.value?.id;
-  String get charge => selectedPrice.value?.formattedCharge ?? '';
+  String get charge => selectedPrice.value?.displayCharge ?? '';
 
   factory StudentCreateTaskUpgradeModel.fromJson(
     Map<String, dynamic> json, {
@@ -83,40 +100,85 @@ class StudentCreateTaskUpgradeModel {
       }
       
       addBool('createAndDownloadCV', 'Create & Download CV');
+      addBool('cvPremiumTemplates', 'Premium CV Templates');
+      if (planFeatures.containsKey('cvWatermarkEnabled')) {
+        final hasWatermark = planFeatures['cvWatermarkEnabled'] == true;
+        detailedFeatures.add(
+          FeatureItem(
+            title: 'Watermark-Free CV Export',
+            isAvailable: !hasWatermark,
+            subtitle: hasWatermark ? 'Includes LinkYetu watermark' : 'No watermark',
+          ),
+        );
+      }
       addBool('createGigs', 'Create Gigs');
+      addBool('createTasks', 'Task Creator');
       addBool('accessLibrary', 'Access Library');
       addBool('accessQuestionBank', 'Access Question Bank');
       addBool('applyForJobs', 'Apply for Jobs');
       addBool('applyForScholarships', 'Apply for Scholarships');
-      addBool('accessFursaZone', 'Access Fursa Zone');
+      addBool('accessFursaZone', 'Browse Fursa Zone');
+      addBool('registerFursaZone', 'Register for Fursa Zone');
       addBool('convertFiles', 'Convert Files');
       addBool('aiChat', 'AI Chat');
       addBool('aiFindTodaysTasks', 'AI Find Today\'s Tasks');
       addBool('aiCreatePlans', 'AI Create Plans');
-      addBool('aiExamQuizGeneration', 'AI Exam/Quiz Generation');
+      addBool('aiExamQuizGeneration', 'AI Exam/Quiz Prep');
       addBool('aiStudyPlanCreation', 'AI Study Plan Creation');
       addBool('aiStudyPlanSessions', 'AI Study Plan Sessions');
       addBool('aiStudyPlanSessionChat', 'AI Study Plan Session Chat');
       addBool('referral', 'Referral Program');
 
-      if (planFeatures.containsKey('aiQueryLimit')) {
-        bool unlimited = planFeatures['aiUnlimited'] == true;
-        int limit = _toInt(planFeatures['aiQueryLimit']) ?? 0;
-        detailedFeatures.add(FeatureItem(
-          title: 'AI Query Limit',
-          isAvailable: unlimited || limit > 0,
-          subtitle: unlimited ? 'Unlimited' : (limit > 0 ? '$limit' : null),
-        ));
+      void addFeatureQuota(
+        String limitKey,
+        String periodKey,
+        String title, {
+        String? unlimitedKey,
+      }) {
+        if (!planFeatures.containsKey(limitKey)) return;
+        final unlimited =
+            unlimitedKey != null && planFeatures[unlimitedKey] == true;
+        final limit = _toInt(planFeatures[limitKey]) ?? 0;
+        final period = planFeatures[periodKey]?.toString().trim() ?? '';
+        final isZeroUnlimited = unlimitedKey == null && limit == 0;
+        final periodSuffix = period.isEmpty ? '' : ' / $period';
+        detailedFeatures.add(
+          FeatureItem(
+            title: title,
+            isAvailable: unlimited || isZeroUnlimited || limit > 0,
+            subtitle: (unlimited || isZeroUnlimited)
+                ? 'Unlimited'
+                : (limit > 0 ? '$limit$periodSuffix' : null),
+          ),
+        );
       }
-      
-      if (planFeatures.containsKey('fileConversionLimit')) {
-        bool unlimited = planFeatures['fileConversionUnlimited'] == true;
-        int limit = _toInt(planFeatures['fileConversionLimit']) ?? 0;
-        detailedFeatures.add(FeatureItem(
-          title: 'File Conversion Limit',
-          isAvailable: unlimited || limit > 0,
-          subtitle: unlimited ? 'Unlimited' : (limit > 0 ? '$limit' : null),
-        ));
+
+      addFeatureQuota(
+        'aiQueryLimit',
+        'aiQueryPeriod',
+        'AI Query Limit',
+        unlimitedKey: 'aiUnlimited',
+      );
+      addFeatureQuota(
+        'fileConversionLimit',
+        'conversionPeriod',
+        'File Conversion Limit',
+        unlimitedKey: 'fileConversionUnlimited',
+      );
+      addFeatureQuota('taskCreationLimit', 'taskCreationPeriod', 'Task Creation Quota');
+      addFeatureQuota('createGigsLimit', 'createGigsPeriod', 'Gig Creation Quota');
+      if (planFeatures.containsKey('aiExamQuizGenerationLimit')) {
+        final limit = _toInt(planFeatures['aiExamQuizGenerationLimit']) ?? 0;
+        final period = planFeatures['aiQueryPeriod']?.toString().trim() ?? '';
+        detailedFeatures.add(
+          FeatureItem(
+            title: 'AI Exam/Quiz Prep Quota',
+            isAvailable: limit >= 0 && (planFeatures['aiExamQuizGeneration'] != false),
+            subtitle: limit == 0
+                ? 'Unlimited'
+                : '$limit${period.isEmpty ? '' : ' / $period'}',
+          ),
+        );
       }
     }
 
@@ -158,22 +220,57 @@ class StudentCreateTaskUpgradeModel {
 
     final parsedPrices = prices
         .whereType<Map>()
-        .where((price) => price['is_active'] == true)
+        .where(
+          (price) =>
+              price['is_active'] == true ||
+              price['isActive'] == true ||
+              (!price.containsKey('is_active') &&
+                  !price.containsKey('isActive')),
+        )
         .map((price) {
           final id = _toInt(price['id']) ?? 0;
           final amount = _toDouble(price['amount']) ?? 0.0;
           final currency = price['currency']?.toString() ?? '';
-          final billingInterval = price['billing_interval']?.toString() ?? 
-                                  price['billingInterval']?.toString() ?? '';
-          final duration = _toInt(price['duration_in_days']) ?? 0;
-          
+          final billingInterval =
+              price['billing_interval']?.toString() ??
+              price['billingInterval']?.toString() ??
+              '';
+          final duration =
+              _toInt(price['duration_in_days'] ?? price['durationInDays']) ?? 0;
+          final appleId =
+              (price['appleProductId'] ?? price['apple_product_id'])
+                  ?.toString()
+                  .trim();
+          final googleId =
+              (price['googleProductId'] ?? price['google_product_id'])
+                  ?.toString()
+                  .trim();
+          final googleBasePlan =
+              (price['googleBasePlanId'] ?? price['google_base_plan_id'])
+                  ?.toString()
+                  .trim();
+
           return PriceOption(
             id: id,
             amount: amount,
             currency: currency,
             billingInterval: billingInterval,
             durationInDays: duration,
-            formattedCharge: _formatCharge(amount: amount, currency: currency, billingInterval: billingInterval),
+            formattedCharge: _formatCharge(
+              amount: amount,
+              currency: currency,
+              billingInterval: billingInterval,
+            ),
+            appleProductId: (appleId != null && appleId.isNotEmpty)
+                ? appleId
+                : null,
+            googleProductId: (googleId != null && googleId.isNotEmpty)
+                ? googleId
+                : null,
+            googleBasePlanId:
+                (googleBasePlan != null && googleBasePlan.isNotEmpty)
+                ? googleBasePlan
+                : null,
           );
         })
         .toList(growable: false);

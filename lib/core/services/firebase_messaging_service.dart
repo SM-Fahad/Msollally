@@ -1,10 +1,14 @@
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/notification_navigation_helper.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/core/services/user_role_service.dart';
+import 'package:msollaally/core/services/websocket/social_socket_service.dart';
 import 'package:msollaally/firebase_options.dart';
 import 'package:msollaally/routes/app_route.dart';
 
@@ -105,6 +109,16 @@ class FirebaseMessagingService {
         iOS: iosSettings,
       ),
       onDidReceiveNotificationResponse: (NotificationResponse response) {
+        final rawPayload = response.payload;
+        if (rawPayload != null && rawPayload.trim().startsWith('{')) {
+          try {
+            final decoded = Map<String, dynamic>.from(
+              jsonDecode(rawPayload) as Map,
+            );
+            _routeNotificationPayload(decoded);
+            return;
+          } catch (_) {}
+        }
         _navigateToNotificationScreen();
       },
     );
@@ -125,8 +139,30 @@ class FirebaseMessagingService {
     _localNotificationsReady = true;
   }
 
+  static String? _extractEventType(RemoteMessage message) {
+    final data = message.data;
+    return (data['type'] ??
+            data['notificationType'] ??
+            data['notification_type'] ??
+            data['event'])
+        ?.toString();
+  }
+
   static Future<void> _showForegroundNotification(RemoteMessage message) async {
     debugPrint('Foreground message received: ${message.messageId}');
+
+    final eventType = _extractEventType(message);
+    if (SubscriptionPlanService.isSubscriptionLifecycleEvent(eventType)) {
+      await SubscriptionPlanService.instance.fetchCurrentSubscription();
+    }
+
+    // Forward realtime Fursa Q&A push payloads to SocialSocketService stream so active Q&A views refresh immediately
+    if (_isFursaQnaMessage(message) &&
+        Get.isRegistered<SocialSocketService>()) {
+      Get.find<SocialSocketService>().onNotification.add(
+        Map<String, dynamic>.from(message.data),
+      );
+    }
 
     final notification = message.notification;
     if (notification == null) {
@@ -156,7 +192,7 @@ class FirebaseMessagingService {
           presentSound: true,
         ),
       ),
-      payload: message.data.toString(),
+      payload: jsonEncode(message.data),
     );
   }
 
@@ -191,8 +227,111 @@ class FirebaseMessagingService {
     }
   }
 
+  static bool _isFursaQnaMessage(RemoteMessage message) {
+    final data = message.data;
+    final entityType =
+        (data['entityType'] ?? data['entity_type'] ?? data['type'] ?? '')
+            .toString()
+            .toLowerCase();
+    if (entityType == 'fursa_qna') return true;
+    final rawMeta = data['metadata'];
+    if (rawMeta is String && rawMeta.contains('fursa_qna')) return true;
+    return false;
+  }
+
+  static bool _isGigPostedPayload(Map<String, dynamic> data) {
+    final type =
+        (data['type'] ??
+                data['notificationType'] ??
+                data['notification_type'] ??
+                data['entityType'] ??
+                data['entity_type'] ??
+                '')
+            .toString()
+            .toLowerCase()
+            .trim();
+    if (type == 'gig_posted' || type == 'gig') return true;
+    final rawData = data['data'] ?? data['metadata'];
+    if (rawData is String && rawData.toLowerCase().contains('gig')) {
+      return true;
+    }
+    return data.containsKey('gigId') || data.containsKey('gig_id');
+  }
+
   static void _handleNotificationTap(RemoteMessage message) {
     debugPrint('Notification opened: ${message.messageId}');
+    _routeNotificationPayload(Map<String, dynamic>.from(message.data));
+  }
+
+  static void _routeNotificationPayload(Map<String, dynamic> data) {
+    final eventType =
+        (data['type'] ??
+                data['notificationType'] ??
+                data['notification_type'] ??
+                data['event'])
+            ?.toString();
+    if (SubscriptionPlanService.isSubscriptionLifecycleEvent(eventType)) {
+      SubscriptionPlanService.instance.fetchCurrentSubscription();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 400), () {
+          Get.toNamed(AppRoute.studentupgrade);
+        });
+      });
+      return;
+    }
+
+    Map<String, dynamic> nested = {};
+    final rawNested = data['data'] ?? data['metadata'];
+    if (rawNested is Map) {
+      nested = Map<String, dynamic>.from(rawNested);
+    } else if (rawNested is String && rawNested.trim().startsWith('{')) {
+      try {
+        nested = Map<String, dynamic>.from(jsonDecode(rawNested) as Map);
+      } catch (_) {}
+    }
+
+    final entityType =
+        (data['entityType'] ??
+                data['entity_type'] ??
+                data['type'] ??
+                nested['type'] ??
+                nested['entityType'] ??
+                '')
+            .toString()
+            .toLowerCase();
+
+    if (entityType == 'fursa_qna' ||
+        (rawNested is String && rawNested.contains('fursa_qna'))) {
+      final compId = nested['competitionId'] ?? data['competitionId'];
+      final threadId =
+          (nested['threadId'] ?? data['threadId'])?.toString();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 400), () {
+          NotificationNavigationHelper.navigateToFursaQna(
+            competitionId: compId,
+            threadId: threadId,
+          );
+        });
+      });
+      return;
+    }
+
+    if (_isGigPostedPayload(data)) {
+      final gigId =
+          data['gigId'] ??
+          data['gig_id'] ??
+          nested['gigId'] ??
+          nested['gig_id'] ??
+          data['entityId'] ??
+          nested['id'];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 400), () {
+          NotificationNavigationHelper.navigateToGigDetails(gigId);
+        });
+      });
+      return;
+    }
+
     _navigateToNotificationScreen();
   }
 

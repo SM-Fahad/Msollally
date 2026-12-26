@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/feature/student/notification/model/student_notification_model.dart';
 import 'package:msollaally/feature/student/notification/service/student_notification_service.dart';
 
@@ -74,6 +75,13 @@ class NotificationController extends GetxController {
         notificationAll.addAll(response.notifications);
       } else {
         notificationAll.assignAll(response.notifications);
+      }
+
+      final hasSubscriptionEvent = response.notifications.any(
+        (n) => SubscriptionPlanService.isSubscriptionLifecycleEvent(n.type),
+      );
+      if (hasSubscriptionEvent) {
+        SubscriptionPlanService.instance.fetchCurrentSubscription();
       }
     } catch (error) {
       errorMessage.value = error.toString().replaceFirst('Exception: ', '');

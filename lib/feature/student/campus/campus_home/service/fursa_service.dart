@@ -4,21 +4,81 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:http/http.dart' as http;
 import 'package:msollaally/core/services/end_points.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
+import 'package:msollaally/feature/student/campus/campus_home/model/fursa_integration_models.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/student_campus_fursa_zone_model.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/leaderboard_model.dart';
 import 'package:msollaally/feature/student/campus/campus_home/widgets/dialog_boxes/controller/dialogbox_controller.dart';
 import 'package:msollaally/feature/student/campus/campus_home/model/quiz_question_model.dart';
 
 class FursaService {
+  String? lastErrorMessage;
+
+  Future<Map<String, String>> _headers({bool jsonContent = false}) async {
+    final token = await SharedPreferenceHelper().getAccessToken();
+    return {
+      'accept': 'application/json',
+      if (jsonContent) 'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  String _extractErrorMessage(http.Response response, String fallback) {
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final msg = decoded['message'];
+        if (msg is List && msg.isNotEmpty) {
+          return msg.map((e) => e.toString()).join('\n');
+        }
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          return msg.toString();
+        }
+        if (decoded['error'] != null) {
+          return decoded['error'].toString();
+        }
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Map<String, dynamic> _unwrapMap(dynamic body) {
+    if (body is Map<String, dynamic>) {
+      if (body['data'] is Map<String, dynamic>) {
+        return body['data'] as Map<String, dynamic>;
+      }
+      if (body['data'] is Map) {
+        return Map<String, dynamic>.from(body['data'] as Map);
+      }
+      return body;
+    }
+    if (body is Map) {
+      return _unwrapMap(Map<String, dynamic>.from(body));
+    }
+    return <String, dynamic>{};
+  }
+
+  List<dynamic> _unwrapList(dynamic body, {List<String> keys = const ['data', 'items', 'threads', 'messages', 'comments', 'competitions']}) {
+    if (body is List) return body;
+    if (body is Map) {
+      for (final key in keys) {
+        final v = body[key];
+        if (v is List) return v;
+        if (v is Map) {
+          for (final nestedKey in keys) {
+            if (v[nestedKey] is List) return v[nestedKey] as List;
+          }
+        }
+      }
+    }
+    return const [];
+  }
+
   Future<List<FursaTask>> fetchFursaTasks() async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final response = await http.get(
         Uri.parse(Urls.getAllCampaigns(page: 1, limit: 20)),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
@@ -32,26 +92,31 @@ class FursaService {
     }
   }
 
+  /// GET /competitions/active
   Future<List<CompetitionModel>> fetchCompetitions() async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final response = await http.get(
         Uri.parse(Urls.getActiveCompetitions),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
       debugPrint('🔍 DEBUG: fetchCompetitions status: ${response.statusCode}');
-      debugPrint('🔍 DEBUG: fetchCompetitions body: ${response.body}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
         final List<dynamic> data = body is List
             ? body
-            : (body is Map ? (body.containsKey('data') ? body['data'] : [body]) : []);
-        return data.map((e) => CompetitionModel.fromJson(e)).toList();
+            : (body is Map
+                  ? (body['data'] is List
+                        ? body['data']
+                        : (body['competitions'] is List
+                              ? body['competitions']
+                              : [body]))
+                  : []);
+        return data
+            .whereType<Map>()
+            .map((e) => CompetitionModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
       }
 
       return [];
@@ -61,33 +126,52 @@ class FursaService {
     }
   }
 
-  Future<CompetitionModel?> fetchCompetitionById(int id) async {
+  /// GET /competitions/:id/student-state (Authoritative UI state + increments reachCount)
+  Future<FursaStudentStateModel?> fetchCompetitionStudentState(
+    int competitionId, {
+    String fallbackStage = '',
+  }) async {
     try {
-      final url = Urls.getCompetitionById(id);
-      debugPrint('🔍 DEBUG: Fetching competition by ID from: $url');
-      final token = await SharedPreferenceHelper().getAccessToken();
+      final url = Urls.competitionStudentState(competitionId);
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
       debugPrint(
-        '🔍 DEBUG: Competition detail response status: ${response.statusCode}',
+        '🔍 DEBUG: fetchCompetitionStudentState($competitionId) status: ${response.statusCode} body: ${response.body}',
       );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        final map = _unwrapMap(decoded);
+        return FursaStudentStateModel.fromJson(
+          map,
+          fallbackCompetitionId: competitionId,
+          fallbackStage: fallbackStage,
+        );
+      }
+      return null;
+    } catch (e) {
+      debugPrint('🔍 DEBUG: Error in fetchCompetitionStudentState: $e');
+      return null;
+    }
+  }
+
+  Future<CompetitionModel?> fetchCompetitionById(int id) async {
+    try {
+      final url = Urls.getCompetitionById(id);
+      final response = await http.get(
+        Uri.parse(url),
+        headers: await _headers(),
+      );
+
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
-        final dynamic data = (body is Map && body.containsKey('data') && body['data'] is Map)
-            ? body['data']
-            : body;
-        if (data is Map<String, dynamic>) {
+        final data = _unwrapMap(body);
+        if (data.isNotEmpty) {
           return CompetitionModel.fromJson(data);
-        } else if (data is Map) {
-          return CompetitionModel.fromJson(Map<String, dynamic>.from(data));
         }
-        return null;
       }
       return null;
     } catch (e) {
@@ -101,21 +185,15 @@ class FursaService {
     required bool isWeekly,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final url = isWeekly
           ? Urls.thisWeekWinners(competitionId)
           : Urls.lastWeekWinners(competitionId);
 
-      debugPrint('🔍 DEBUG: Fetching winners from: $url');
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
-      debugPrint('🔍 DEBUG: Winners response status: ${response.statusCode}');
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
         final List<dynamic> data = (body is Map && body.containsKey('winners'))
@@ -123,7 +201,10 @@ class FursaService {
             : (body is Map && body.containsKey('data'))
             ? body['data']
             : (body is List ? body : []);
-        return data.map((e) => WinnerModel.fromJson(e)).toList();
+        return data
+            .whereType<Map>()
+            .map((e) => WinnerModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
       }
       return [];
     } catch (e) {
@@ -134,21 +215,12 @@ class FursaService {
 
   Future<List<TopSchoolModel>> fetchTopSchools(int competitionId) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final url = Urls.topSchools(competitionId);
-
-      debugPrint('🔍 DEBUG: Fetching top schools from: $url');
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
-      debugPrint(
-        '🔍 DEBUG: Top schools response status: ${response.statusCode}',
-      );
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
         final List<dynamic> data =
@@ -157,7 +229,10 @@ class FursaService {
             : (body is Map && body.containsKey('data'))
             ? body['data']
             : (body is List ? body : []);
-        return data.map((e) => TopSchoolModel.fromJson(e)).toList();
+        return data
+            .whereType<Map>()
+            .map((e) => TopSchoolModel.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
       }
       return [];
     } catch (e) {
@@ -166,48 +241,54 @@ class FursaService {
     }
   }
 
-  Future<List<StudentCampusLeaderboardModel>> fetchLeaderboard({
+  /// GET /quiz-results/leaderboard/:competitionId?quizType=WEEKLY_FINAL&limit=50
+  Future<List<StudentCampusLeaderboardModel>> fetchCompetitionLeaderboard({
     required int competitionId,
-    required bool isWeekly,
+    String quizType = 'WEEKLY_FINAL',
+    int limit = 50,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final filter = isWeekly ? 'weekly' : 'all-time';
       final url = Urls.getLeaderboard(
         competitionId: competitionId,
-        filter: filter,
+        quizType: quizType,
+        limit: limit,
       );
 
-      debugPrint('🔍 DEBUG: Fetching leaderboard from: $url');
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
-      debugPrint(
-        '🔍 DEBUG: Leaderboard response status: ${response.statusCode}',
-      );
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
-        final List<dynamic> data = (body is Map && body.containsKey('data'))
-            ? body['data']
-            : (body is List ? body : []);
+        final data = _unwrapList(body, keys: ['data', 'leaderboard', 'results', 'items']);
 
         int currentRank = 1;
-        return data.map((e) {
-          final model = StudentCampusLeaderboardModel.fromJson(e);
-          final rankValue = model.rank > 0 ? model.rank : currentRank++;
+        return data.whereType<Map>().map((e) {
+          final model = StudentCampusLeaderboardModel.fromJson(
+            Map<String, dynamic>.from(e),
+          );
+          final rankValue = model.rank > 0 ? model.rank : currentRank;
+          currentRank++;
           return model.copyWith(rank: rankValue);
         }).toList();
       }
       return [];
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error fetching leaderboard: $e');
+      debugPrint('🔍 DEBUG: Error fetching competition leaderboard: $e');
       return [];
     }
+  }
+
+  Future<List<StudentCampusLeaderboardModel>> fetchLeaderboard({
+    required int competitionId,
+    required bool isWeekly,
+  }) async {
+    return fetchCompetitionLeaderboard(
+      competitionId: competitionId,
+      quizType: isWeekly ? 'WEEKLY_FINAL' : 'QUALIFICATION',
+      limit: 50,
+    );
   }
 
   Future<StudentCampusLeaderboardModel?> fetchUserRank({
@@ -216,7 +297,6 @@ class FursaService {
     required bool isWeekly,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final filter = isWeekly ? 'weekly' : 'all-time';
       final url = Urls.getUserRank(
         userId: userId,
@@ -224,19 +304,14 @@ class FursaService {
         filter: filter,
       );
 
-      debugPrint('🔍 DEBUG: Fetching user own rank from: $url');
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
-      debugPrint('🔍 DEBUG: User rank response status: ${response.statusCode}');
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
-        return StudentCampusLeaderboardModel.fromJson(body);
+        return StudentCampusLeaderboardModel.fromJson(_unwrapMap(body));
       }
       return null;
     } catch (e) {
@@ -247,7 +322,6 @@ class FursaService {
 
   Future<bool> trackTaskAction(int campaignId, String action) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       String url;
       if (action == 'view') {
         url = Urls.countCampaignViews(campaignId);
@@ -259,10 +333,7 @@ class FursaService {
 
       final response = await http.post(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
       return response.statusCode == 200 || response.statusCode == 201;
@@ -271,85 +342,303 @@ class FursaService {
     }
   }
 
+  /// POST /registrations (Allowed during REGISTRATION or LEARNING_PHASE)
   Future<bool> registerCompetition({
     required int competitionId,
-    required UserRegistrationData data,
+    UserRegistrationData? data,
   }) async {
-    try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final body = {
-        "competitionId": competitionId,
-        "fullName": data.fullName,
-        "email": data.email,
-        "studentId": data.studentId,
-        "university": data.university,
-        "program": data.program,
-        "programm": data.program,
-      };
+    lastErrorMessage = null;
+    final planService = SubscriptionPlanService.instance;
+    if (!planService.guardPermission(
+      allowed: planService.canRegisterFursaZone,
+      featureKey: 'registerFursaZone',
+      message:
+          'Your current plan does not allow access to Fursa Zone registration. Please upgrade to Premium.',
+    )) {
+      lastErrorMessage = 'Upgrade required to register for Fursa Zone.';
+      return false;
+    }
 
-      debugPrint('🔍 DEBUG: Sending registerCompetition Payload -> ${jsonEncode(body)}');
+    try {
+      final body = <String, dynamic>{
+        'competitionId': competitionId,
+        if (data != null && data.fullName.trim().isNotEmpty)
+          'fullName': data.fullName.trim(),
+        if (data != null && data.email.trim().isNotEmpty)
+          'email': data.email.trim(),
+        if (data != null && data.studentId.trim().isNotEmpty)
+          'studentId': data.studentId.trim(),
+        if (data != null && data.university.trim().isNotEmpty)
+          'university': data.university.trim(),
+        if (data != null && data.program.trim().isNotEmpty)
+          'programm': data.program.trim(),
+      };
 
       final response = await http.post(
         Uri.parse(Urls.registrations),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
-
-      debugPrint('🔍 DEBUG: registerCompetition status: ${response.statusCode}');
-      debugPrint('🔍 DEBUG: registerCompetition response body: ${response.body}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         return true;
       } else {
-        final bodyDecoded = jsonDecode(response.body);
-        debugPrint('registerCompetition error message: ${bodyDecoded['message']}');
+        lastErrorMessage = _extractErrorMessage(
+          response,
+          'Registration failed. Please check the competition schedule.',
+        );
         return false;
       }
     } catch (e) {
+      lastErrorMessage = 'Network error while registering.';
       debugPrint('registerCompetition error: $e');
       return false;
     }
   }
 
+  /// POST /learning-progress/record
+  /// activityType: VIDEO_WATCHED | BROCHURE_READ | QNA_COMPLETED
   Future<bool> recordLearningProgress({
     required dynamic competitionId,
     required String activityType,
     required int timeSpent,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final body = {
-        "competitionId": competitionId,
-        "activityType": activityType,
-        "timeSpent": timeSpent,
+      final normalizedType = switch (activityType.trim().toUpperCase()) {
+        'VIDEO' || 'VIDEO_WATCHED' => 'VIDEO_WATCHED',
+        'BROCHURE' || 'BROCHURE_READ' => 'BROCHURE_READ',
+        'QNA' || 'CHAT' || 'QNA_COMPLETED' => 'QNA_COMPLETED',
+        _ => activityType.trim().toUpperCase(),
       };
 
-      debugPrint('🔍 DEBUG: Sending API Payload -> ${jsonEncode(body)}');
+      final parsedCompId = competitionId is int
+          ? competitionId
+          : int.tryParse('$competitionId') ?? competitionId;
+
+      final body = {
+        'competitionId': parsedCompId,
+        'activityType': normalizedType,
+        'timeSpent': timeSpent,
+      };
 
       final response = await http.post(
         Uri.parse(Urls.recordLearningProgress),
-        headers: {
-          'accept': 'application/json',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
 
-      debugPrint(
-        '🔍 DEBUG: recordLearningProgress status: ${response.statusCode}',
-      );
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        debugPrint('🔍 DEBUG: recordLearningProgress response body: ${response.body}');
-      }
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
       debugPrint('🔍 DEBUG: Error in recordLearningProgress: $e');
       return false;
+    }
+  }
+
+  // ===========================================================================
+  // Social Engagement on Video & Brochure (targetType: VIDEO | BROCHURE)
+  // ===========================================================================
+
+  Future<FursaContentSummaryModel> fetchContentSummary({
+    required int competitionId,
+    required String targetType,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse(Urls.competitionContentSummary(competitionId, targetType)),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        return FursaContentSummaryModel.fromJson(
+          _unwrapMap(decoded),
+          targetType,
+        );
+      }
+    } catch (e) {
+      debugPrint('Error in fetchContentSummary: $e');
+    }
+    return FursaContentSummaryModel(targetType: targetType);
+  }
+
+  Future<FursaContentSummaryModel?> toggleContentLike({
+    required int competitionId,
+    required String targetType,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse(Urls.competitionContentLike(competitionId)),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode({'targetType': targetType}),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        final map = _unwrapMap(decoded);
+        if (map.containsKey('likeCount') ||
+            map.containsKey('likes') ||
+            map.containsKey('myLike') ||
+            map.containsKey('liked')) {
+          return FursaContentSummaryModel(
+            targetType: targetType,
+            likeCount: map['likeCount'] is int
+                ? map['likeCount'] as int
+                : int.tryParse('${map['likeCount'] ?? map['likes'] ?? 0}') ?? 0,
+            commentCount: map['commentCount'] is int
+                ? map['commentCount'] as int
+                : int.tryParse('${map['commentCount'] ?? 0}') ?? 0,
+            shareCount: map['shareCount'] is int
+                ? map['shareCount'] as int
+                : int.tryParse('${map['shareCount'] ?? 0}') ?? 0,
+            myLike:
+                (map['myLike'] ?? map['liked'] ?? map['isLiked']) == true,
+          );
+        }
+        return fetchContentSummary(
+          competitionId: competitionId,
+          targetType: targetType,
+        );
+      }
+    } catch (e) {
+      debugPrint('Error in toggleContentLike: $e');
+    }
+    return null;
+  }
+
+  Future<List<FursaContentCommentModel>> fetchContentComments({
+    required int competitionId,
+    required String targetType,
+    int page = 1,
+    int limit = 20,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+          Urls.competitionContentComments(
+            competitionId,
+            targetType: targetType,
+            page: page,
+            limit: limit,
+          ),
+        ),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        final list = _unwrapList(decoded, keys: ['comments', 'data', 'items']);
+        return list
+            .whereType<Map>()
+            .map(
+              (e) => FursaContentCommentModel.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('Error in fetchContentComments: $e');
+    }
+    return [];
+  }
+
+  Future<({bool success, String? message, FursaContentCommentModel? comment})>
+  postContentComment({
+    required int competitionId,
+    required String targetType,
+    required String commentText,
+    String? replyToCommentId,
+  }) async {
+    try {
+      final payload = <String, dynamic>{
+        'targetType': targetType,
+        'commentText': commentText.trim(),
+        if (replyToCommentId != null && replyToCommentId.trim().isNotEmpty)
+          'replyToCommentId': replyToCommentId.trim(),
+      };
+      final response = await http.post(
+        Uri.parse(Urls.competitionContentComment(competitionId)),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode(payload),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        final map = _unwrapMap(decoded);
+        return (
+          success: true,
+          message: null,
+          comment: map.isNotEmpty
+              ? FursaContentCommentModel.fromJson(map)
+              : null,
+        );
+      }
+      return (
+        success: false,
+        message: _extractErrorMessage(
+          response,
+          'Unable to post comment. Please avoid restricted content.',
+        ),
+        comment: null,
+      );
+    } catch (e) {
+      return (
+        success: false,
+        message: 'Network error while posting comment.',
+        comment: null,
+      );
+    }
+  }
+
+  Future<bool> recordContentShare({
+    required int competitionId,
+    required String targetType,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse(Urls.competitionContentShare(competitionId)),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode({'targetType': targetType}),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error in recordContentShare: $e');
+      return false;
+    }
+  }
+
+  // ===========================================================================
+  // Configurable Bonus Points & Friend Referrals
+  // ===========================================================================
+
+  Future<({bool success, String? message})> referFriendToCompetition({
+    required int competitionId,
+    required int referredUserId,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse(Urls.bonusRefer),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode({
+          'competitionId': competitionId,
+          'referredUserId': referredUserId,
+        }),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        String msg = 'Referral recorded!';
+        try {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map && decoded['message'] != null) {
+            msg = decoded['message'].toString();
+          }
+        } catch (_) {}
+        return (success: true, message: msg);
+      }
+      return (
+        success: false,
+        message: _extractErrorMessage(
+          response,
+          'Could not refer this user.',
+        ),
+      );
+    } catch (e) {
+      return (success: false, message: 'Network error while sending referral.');
     }
   }
 
@@ -359,30 +648,18 @@ class FursaService {
     required String metadata,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final body = {
-        "competitionId": competitionId,
-        "bonusType": bonusType,
-        "metadata": metadata,
+        'competitionId': competitionId,
+        'bonusType': bonusType,
+        'metadata': metadata,
       };
-
-      debugPrint('🔍 DEBUG: Sending claimBonus Payload -> ${jsonEncode(body)}');
 
       final response = await http.post(
         Uri.parse(Urls.claimBonus),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
 
-      debugPrint('🔍 DEBUG: claimBonus status: ${response.statusCode}');
-      
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        debugPrint('🔍 DEBUG: claimBonus response body: ${response.body}');
-      }
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
       debugPrint('🔍 DEBUG: Error in claimBonus: $e');
@@ -390,24 +667,19 @@ class FursaService {
     }
   }
 
-  Future<Map<String, dynamic>?> fetchLearningProgress(int registrationId) async {
+  Future<Map<String, dynamic>?> fetchLearningProgress(
+    int registrationId,
+  ) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final url = Urls.getLearningProgress(registrationId);
-      debugPrint('🔍 DEBUG: Fetching learning progress from: $url');
-
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
 
-      debugPrint('🔍 DEBUG: fetchLearningProgress status: ${response.statusCode}');
       if (response.statusCode == 200 || response.statusCode == 201) {
         final body = jsonDecode(response.body);
-        return body as Map<String, dynamic>;
+        return _unwrapMap(body);
       }
       return null;
     } catch (e) {
@@ -416,30 +688,19 @@ class FursaService {
     }
   }
 
-
-
   Future<bool> addLearningCoins({
     required int competitionId,
     required int coins,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final body = {"competitionId": competitionId, "coins": coins};
-
+      final body = {'competitionId': competitionId, 'coins': coins};
       final response = await http.post(
         Uri.parse(Urls.addLearningCoins),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
-
-      debugPrint('🔍 DEBUG: addLearningCoins status: ${response.statusCode}');
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error in addLearningCoins: $e');
       return false;
     }
   }
@@ -450,27 +711,18 @@ class FursaService {
     required int coins,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final body = {
-        "userId": userId,
-        "competitionId": competitionId,
-        "coins": coins,
+        'userId': userId,
+        'competitionId': competitionId,
+        'coins': coins,
       };
-
       final response = await http.post(
         Uri.parse(Urls.addQuizCoins),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
-
-      debugPrint('🔍 DEBUG: addQuizCoins status: ${response.statusCode}');
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error in addQuizCoins: $e');
       return false;
     }
   }
@@ -482,51 +734,33 @@ class FursaService {
     required int score,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final body = {
-        "userId": userId,
-        "competitionId": competitionId,
-        "passed": passed,
-        "score": score,
+        'userId': userId,
+        'competitionId': competitionId,
+        'passed': passed,
+        'score': score,
       };
-
       final response = await http.post(
         Uri.parse(Urls.updateQualification),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
-      );
-
-      debugPrint(
-        '🔍 DEBUG: updateQualificationQuizResult status: ${response.statusCode}',
       );
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error in updateQualificationQuizResult: $e');
       return false;
     }
   }
 
   Future<Map<String, dynamic>?> fetchBonusStatus(int competitionId) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final url = Urls.getBonusStatus(competitionId);
-
-      debugPrint('🔍 DEBUG: Fetching bonus status from: $url');
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(),
       );
-
-      debugPrint('🔍 DEBUG: getBonusStatus status: ${response.statusCode}');
       if (response.statusCode == 200 || response.statusCode == 201) {
-        return jsonDecode(response.body) as Map<String, dynamic>;
+        final decoded = jsonDecode(response.body);
+        return _unwrapMap(decoded);
       }
       return null;
     } catch (e) {
@@ -541,136 +775,348 @@ class FursaService {
     String? metadata,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final body = {
-        "competitionId": competitionId,
-        "bonusType": bonusType,
-        if (metadata != null) "metadata": metadata,
+        'competitionId': competitionId,
+        'bonusType': bonusType,
+        if (metadata != null) 'metadata': metadata,
       };
-
-      debugPrint('🔍 DEBUG: Claiming bonus with body: $body');
       final response = await http.post(
         Uri.parse(Urls.claimBonus),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
-
-      debugPrint('🔍 DEBUG: claimBonus status: ${response.statusCode}');
       if (response.statusCode == 200 || response.statusCode == 201) {
-        return jsonDecode(response.body) as Map<String, dynamic>;
+        return _unwrapMap(jsonDecode(response.body));
       }
       return null;
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error in claimBonus: $e');
       return null;
     }
   }
 
   Future<Map<String, dynamic>?> performBonusCheckIn(int competitionId) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final body = {"competitionId": competitionId};
-
-      debugPrint(
-        '🔍 DEBUG: Performing daily check-in for competition ID: $competitionId',
-      );
+      final body = {'competitionId': competitionId};
       final response = await http.post(
         Uri.parse(Urls.bonusCheckIn),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
-
-      debugPrint(
-        '🔍 DEBUG: performBonusCheckIn status: ${response.statusCode}',
-      );
-      debugPrint(
-        '🔍 DEBUG: performBonusCheckIn body: ${response.body}',
-      );
-      
       if (response.statusCode == 200 || response.statusCode == 201) {
-        return jsonDecode(response.body) as Map<String, dynamic>;
+        return _unwrapMap(jsonDecode(response.body));
       }
       return null;
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error in performBonusCheckIn: $e');
       return null;
     }
   }
 
+  // ===========================================================================
+  // Private 1-on-1 Q&A Live Chat (Student <-> Pro-Partner)
+  // ===========================================================================
+
+  /// Student: GET /competitions/:id/qna/thread
+  Future<({FursaQnaThreadModel? thread, String? errorMessage})>
+  getOrCreateStudentQnaThread(int competitionId) async {
+    try {
+      final response = await http.get(
+        Uri.parse(Urls.competitionStudentQnaThread(competitionId)),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final map = _unwrapMap(jsonDecode(response.body));
+        return (
+          thread: FursaQnaThreadModel.fromJson(map),
+          errorMessage: null,
+        );
+      }
+      return (
+        thread: null,
+        errorMessage: _extractErrorMessage(
+          response,
+          'Unable to open Q&A chat for this competition.',
+        ),
+      );
+    } catch (e) {
+      return (
+        thread: null,
+        errorMessage: 'Network error while opening Q&A chat.',
+      );
+    }
+  }
+
+  /// Pro-Partner: GET /competitions/:id/qna/threads
+  Future<List<FursaQnaThreadModel>> fetchProPartnerQnaThreads(
+    int competitionId,
+  ) async {
+    try {
+      final response = await http.get(
+        Uri.parse(Urls.competitionProPartnerQnaThreads(competitionId)),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final list = _unwrapList(
+          jsonDecode(response.body),
+          keys: ['threads', 'data', 'items'],
+        );
+        return list
+            .whereType<Map>()
+            .map(
+              (e) =>
+                  FursaQnaThreadModel.fromJson(Map<String, dynamic>.from(e)),
+            )
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('Error in fetchProPartnerQnaThreads: $e');
+    }
+    return [];
+  }
+
+  /// GET /competitions/qna/threads/:threadId/messages?page=1&limit=50
+  Future<List<FursaQnaMessageModel>> fetchQnaThreadMessages(
+    String threadId, {
+    int page = 1,
+    int limit = 50,
+  }) async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+          Urls.competitionQnaThreadMessages(
+            threadId,
+            page: page,
+            limit: limit,
+          ),
+        ),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final list = _unwrapList(
+          jsonDecode(response.body),
+          keys: ['messages', 'data', 'items'],
+        );
+        final parsed = list
+            .whereType<Map>()
+            .map(
+              (e) => FursaQnaMessageModel.fromJson(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList();
+        // Sort ascending by createdAt so chat reads top -> bottom cleanly
+        parsed.sort((a, b) {
+          final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return aTime.compareTo(bTime);
+        });
+        return parsed;
+      }
+    } catch (e) {
+      debugPrint('Error in fetchQnaThreadMessages: $e');
+    }
+    return [];
+  }
+
+  /// POST /competitions/qna/threads/:threadId/messages
+  Future<({bool success, String? errorMessage, FursaQnaMessageModel? message})>
+  sendQnaThreadMessage(
+    String threadId, {
+    required String content,
+    String? replyToMessageId,
+  }) async {
+    try {
+      final payload = <String, dynamic>{
+        'content': content.trim(),
+        if (replyToMessageId != null && replyToMessageId.trim().isNotEmpty)
+          'replyToMessageId': replyToMessageId.trim(),
+      };
+      final response = await http.post(
+        Uri.parse(Urls.sendCompetitionQnaMessage(threadId)),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode(payload),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final map = _unwrapMap(jsonDecode(response.body));
+        return (
+          success: true,
+          errorMessage: null,
+          message: map.isNotEmpty
+              ? FursaQnaMessageModel.fromJson(map)
+              : null,
+        );
+      }
+      return (
+        success: false,
+        errorMessage: _extractErrorMessage(
+          response,
+          'Message rejected. Text and emojis only — links, attachments, and abusive language are blocked.',
+        ),
+        message: null,
+      );
+    } catch (e) {
+      return (
+        success: false,
+        errorMessage: 'Network error while sending message.',
+        message: null,
+      );
+    }
+  }
+
+  // ===========================================================================
+  // Cheat-Proof Server-Timed Quiz Flow (Qualification & Weekly Final)
+  // ===========================================================================
+
+  /// 1. POST /quiz-results/start
+  Future<({FursaQuizSessionModel? session, String? errorMessage})>
+  startOrResumeQuizSession({
+    required int competitionId,
+    required String quizType,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse(Urls.startQuizAttempt),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode({
+          'competitionId': competitionId,
+          'quizType': quizType,
+        }),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final map = _unwrapMap(jsonDecode(response.body));
+        return (
+          session: FursaQuizSessionModel.fromJson(map),
+          errorMessage: null,
+        );
+      }
+      return (
+        session: null,
+        errorMessage: _extractErrorMessage(
+          response,
+          'Unable to start quiz session.',
+        ),
+      );
+    } catch (e) {
+      return (
+        session: null,
+        errorMessage: 'Network error starting quiz session.',
+      );
+    }
+  }
+
+  /// 2. PATCH /quiz-results/attempts/:attemptId/progress
+  Future<bool> saveQuizAttemptProgress({
+    required String attemptId,
+    required Map<int, String> draftAnswers,
+  }) async {
+    if (attemptId.trim().isEmpty || draftAnswers.isEmpty) return false;
+    try {
+      final serializedDrafts = <String, String>{};
+      draftAnswers.forEach((questionId, letter) {
+        serializedDrafts[questionId.toString()] = letter;
+      });
+      final response = await http.patch(
+        Uri.parse(Urls.saveQuizAttemptProgress(attemptId)),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode({'draftAnswers': serializedDrafts}),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error in saveQuizAttemptProgress: $e');
+      return false;
+    }
+  }
+
+  /// 3. POST /quiz-results/disqualify
+  Future<bool> disqualifyQuizAttempt({
+    required String attemptId,
+    String reason = 'QUIZ_MINIMIZED',
+  }) async {
+    if (attemptId.trim().isEmpty) return false;
+    try {
+      final response = await http.post(
+        Uri.parse(Urls.disqualifyQuizAttempt),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode({
+          'attemptId': attemptId,
+          'reason': reason,
+        }),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error in disqualifyQuizAttempt: $e');
+      return false;
+    }
+  }
+
+  /// 4. POST /quiz-results/submit
+  Future<({bool success, Map<String, dynamic>? data, String? errorMessage})>
+  submitServerTimedQuiz({
+    required int competitionId,
+    required String quizType,
+    required String attemptId,
+    required List<Map<String, dynamic>> answers,
+  }) async {
+    try {
+      final payload = {
+        'competitionId': competitionId,
+        'quizType': quizType,
+        'attemptId': attemptId,
+        'answers': answers,
+      };
+      final response = await http.post(
+        Uri.parse(Urls.submitQuizResult),
+        headers: await _headers(jsonContent: true),
+        body: jsonEncode(payload),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        return (
+          success: true,
+          data: _unwrapMap(decoded),
+          errorMessage: null,
+        );
+      }
+      return (
+        success: false,
+        data: null,
+        errorMessage: _extractErrorMessage(
+          response,
+          'Failed to submit quiz.',
+        ),
+      );
+    } catch (e) {
+      return (
+        success: false,
+        data: null,
+        errorMessage: 'Network error submitting quiz.',
+      );
+    }
+  }
+
+  // Legacy quiz fallbacks preserved for backward compatibility
   Future<List<QuizQuestionModel>> fetchQuizQuestions({
     required int competitionId,
     required String quizType,
     required int weekNumber,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final url = Urls.getAdminQuizQuestions(
-        competitionId: competitionId,
-        quizType: quizType,
-        weekNumber: weekNumber,
-      );
-
-      debugPrint('🔍 DEBUG: Fetching quiz questions from: $url');
-      final response = await http.get(
-        Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
-
-      debugPrint(
-        '🔍 DEBUG: fetchQuizQuestions admin status: ${response.statusCode}',
-      );
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final List<dynamic> body = jsonDecode(response.body) as List<dynamic>;
-        return body.map((e) => QuizQuestionModel.fromJson(e)).toList();
-      }
-    } catch (e) {
-      debugPrint(
-        '🔍 DEBUG: Admin quiz fetch failed: $e, falling back to student endpoint...',
-      );
-    }
-
-    try {
-      final token = await SharedPreferenceHelper().getAccessToken();
       final url = Urls.getQuizQuestions(
         competitionId: competitionId,
         quizType: quizType,
         weekNumber: weekNumber,
       );
-
-      debugPrint(
-        '🔍 DEBUG: Fetching student quiz questions fallback from: $url',
-      );
       final response = await http.get(
         Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
-
-      debugPrint(
-        '🔍 DEBUG: fetchQuizQuestions student fallback status: ${response.statusCode}',
+        headers: await _headers(),
       );
       if (response.statusCode == 200 || response.statusCode == 201) {
         final List<dynamic> body = jsonDecode(response.body) as List<dynamic>;
         return body.map((e) => QuizQuestionModel.fromJson(e)).toList();
       }
-      return [];
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error in fetchQuizQuestions student fallback: $e');
-      return [];
+      debugPrint('Error in fetchQuizQuestions fallback: $e');
     }
+    return [];
   }
 
   Future<bool> submitQuizResult({
@@ -683,9 +1129,6 @@ class FursaService {
     required int timeTaken,
   }) async {
     try {
-      final token = await SharedPreferenceHelper().getAccessToken();
-      final url = Urls.submitQuizResult;
-
       final body = {
         'competitionId': competitionId,
         'registrationId': registrationId,
@@ -695,37 +1138,127 @@ class FursaService {
         'answers': answers,
         'timeTaken': timeTaken,
       };
-
-      debugPrint(
-        '🔍 DEBUG: Submitting quiz results to: $url with body: ${jsonEncode(body)}',
-      );
       final response = await http.post(
-        Uri.parse(url),
-        headers: {
-          'accept': '*/*',
-          'Content-Type': 'application/json',
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
+        Uri.parse(Urls.submitQuizResult),
+        headers: await _headers(jsonContent: true),
         body: jsonEncode(body),
       );
-
-      debugPrint('🔍 DEBUG: submitQuizResult status: ${response.statusCode}');
-      debugPrint('🔍 DEBUG: submitQuizResult body: ${response.body}');
-
       if (response.statusCode == 200 || response.statusCode == 201) {
         return true;
       }
-
       if (response.statusCode == 400) {
-        final Map<String, dynamic> errorBody = jsonDecode(response.body);
-        final msg = errorBody['message'] ?? 'Bad Request';
+        final msg = _extractErrorMessage(response, 'Bad Request');
         EasyLoading.showError(msg);
       }
-
       return false;
     } catch (e) {
-      debugPrint('🔍 DEBUG: Error submitting quiz results: $e');
       return false;
+    }
+  }
+
+  // ===========================================================================
+  // Pro-Partner Scoped Endpoints
+  // ===========================================================================
+
+  /// GET /pro-partner/competitions?stage=...&page=1&limit=20
+  Future<({List<Map<String, dynamic>> items, bool hasMore})>
+  fetchProPartnerCompetitions({
+    String? stage,
+    int page = 1,
+    int limit = 20,
+  }) async {
+    try {
+      final url = Urls.proPartnerCompetitions(
+        stage: stage,
+        page: page,
+        limit: limit,
+      );
+      final response = await http.get(
+        Uri.parse(url),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        final list = _unwrapList(
+          decoded,
+          keys: ['data', 'competitions', 'items'],
+        );
+        final items = list
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+
+        bool hasMore = items.length >= limit;
+        if (decoded is Map) {
+          final meta = decoded['meta'] ?? decoded['pagination'];
+          if (meta is Map) {
+            final currentPage =
+                int.tryParse('${meta['page'] ?? meta['currentPage'] ?? page}') ??
+                page;
+            final totalPages = int.tryParse(
+              '${meta['totalPages'] ?? meta['lastPage'] ?? 0}',
+            );
+            if (totalPages != null && totalPages > 0) {
+              hasMore = currentPage < totalPages;
+            }
+          }
+        }
+        return (items: items, hasMore: hasMore);
+      }
+    } catch (e) {
+      debugPrint('Error in fetchProPartnerCompetitions: $e');
+    }
+    return (items: <Map<String, dynamic>>[], hasMore: false);
+  }
+
+  /// GET /pro-partner/competitions/:id/analytics
+  Future<
+    ({
+      ProPartnerCompetitionAnalyticsModel? analytics,
+      bool isForbidden,
+      String? errorMessage,
+    })
+  >
+  fetchProPartnerAnalytics(int competitionId) async {
+    try {
+      final response = await http.get(
+        Uri.parse(Urls.proPartnerCompetitionAnalytics(competitionId)),
+        headers: await _headers(),
+      );
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        return (
+          analytics: ProPartnerCompetitionAnalyticsModel.fromJson(
+            _unwrapMap(decoded),
+          ),
+          isForbidden: false,
+          errorMessage: null,
+        );
+      }
+      if (response.statusCode == 403) {
+        return (
+          analytics: null,
+          isForbidden: true,
+          errorMessage: _extractErrorMessage(
+            response,
+            'Access denied: this competition belongs to another Pro-Partner.',
+          ),
+        );
+      }
+      return (
+        analytics: null,
+        isForbidden: false,
+        errorMessage: _extractErrorMessage(
+          response,
+          'Failed to load competition analytics.',
+        ),
+      );
+    } catch (e) {
+      return (
+        analytics: null,
+        isForbidden: false,
+        errorMessage: 'Network error loading analytics.',
+      );
     }
   }
 }

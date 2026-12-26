@@ -3,11 +3,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/common/styles/global_text_style.dart';
+import 'package:msollaally/core/const/appcolors.dart';
+import 'package:msollaally/core/services/device_identity_service.dart';
 import 'package:msollaally/core/services/firebase_messaging_service.dart';
+import 'package:msollaally/core/services/in_app_purchase_service.dart';
+import 'package:msollaally/core/services/plan_upgrade_prompt_service.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
+import 'package:msollaally/core/services/subscription_plan_service.dart';
 import 'package:msollaally/core/services/user_role_service.dart';
 import 'package:msollaally/feature/auth/service/auth_service.dart';
 import 'package:msollaally/routes/app_route.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LoginController extends GetxController {
   final phoneController = TextEditingController();
@@ -50,6 +57,7 @@ class LoginController extends GetxController {
 
     try {
       isLoading.value = true;
+      await PlanUpgradePromptService.clearRevokedBanner();
 
       final fcmToken = await FirebaseMessagingService.getFcmToken();
 
@@ -59,46 +67,17 @@ class LoginController extends GetxController {
         fcmToken: fcmToken,
       );
 
-      final resolvedAccessToken = _extractAccessToken(response);
-      final resolvedRefreshToken = _extractRefreshToken(response);
-      final resolvedRole = _extractRole(response);
-      final resolvedIsCr = _extractIsCr(response);
-
-      debugPrint(
-        '🔍 LOGIN DEBUG - Extracted role from response: "$resolvedRole", isCr: $resolvedIsCr',
+      await completeLoginSession(
+        response,
+        successMessage: 'Logged in successfully',
       );
-
-      await _prefHelper.saveTokens(
-        accessToken: resolvedAccessToken,
-        refreshToken: resolvedRefreshToken,
+    } on DeviceAuthException catch (deviceErr) {
+      debugPrint('LOGIN DeviceAuthException: ${deviceErr.errorCode}');
+      _showDeviceSwitchPrompt(
+        deviceErr: deviceErr,
+        phoneNumber: fullPhoneNumber.value,
+        password: password,
       );
-
-      await _prefHelper.saveLoginStatus(true);
-      await _prefHelper.saveIsCr(resolvedIsCr);
-      await _persistRole(resolvedRole);
-
-      try {
-        await AuthService.fetchMeAndStoreUserId();
-      } catch (e) {
-        debugPrint('FETCH ME Failed: $e');
-      }
-
-      // VERIFY what was actually saved
-      final verifyRole = await _prefHelper.getSelectedRole();
-      debugPrint(
-        '🔍 LOGIN DEBUG - Verified saved role in SharedPrefs: "$verifyRole"',
-      );
-
-      debugPrint('LOGIN Tokens saved to SharedPreference');
-      debugPrint('LOGIN Resolved role: $resolvedRole');
-      debugPrint('Login successful!');
-
-      EasyLoading.showSuccess('Logged in successfully');
-
-      // Navigate to role-specific home screen
-      final savedRole = await _prefHelper.getSelectedRole();
-      debugPrint('🔍 LOGIN DEBUG - Final role before navigation: "$savedRole"');
-      _navigateToRoleSpecificScreen(resolvedRole ?? savedRole);
     } catch (e) {
       debugPrint('LOGIN Error !!!');
       debugPrint('    $e');
@@ -107,6 +86,378 @@ class LoginController extends GetxController {
     } finally {
       isLoading.value = false;
     }
+  }
+
+  /// Persists tokens, user role, CR status, userId, and routes to the
+  /// role-specific home screen. Shared between standard login and OTP device switch.
+  Future<void> completeLoginSession(
+    Map<String, dynamic> response, {
+    String successMessage = 'Logged in successfully',
+  }) async {
+    final resolvedAccessToken = _extractAccessToken(response);
+    final resolvedRefreshToken = _extractRefreshToken(response);
+    final resolvedRole = _extractRole(response);
+    final resolvedIsCr = _extractIsCr(response);
+
+    await _prefHelper.saveTokens(
+      accessToken: resolvedAccessToken,
+      refreshToken: resolvedRefreshToken,
+    );
+    if (fullPhoneNumber.value.isNotEmpty) {
+      await _prefHelper.savePhoneNumber(fullPhoneNumber.value);
+    }
+
+    await _prefHelper.saveLoginStatus(true);
+    await _prefHelper.saveIsCr(resolvedIsCr);
+    await _persistRole(resolvedRole);
+    await PlanUpgradePromptService.clearRevokedBanner();
+
+    try {
+      await AuthService.fetchMeAndStoreUserId();
+    } catch (e) {
+      debugPrint('FETCH ME Failed: $e');
+    }
+
+    try {
+      await SubscriptionPlanService.instance.fetchCurrentSubscription();
+      await InAppPurchaseService.instance.flushPendingTransactions();
+    } catch (e) {
+      debugPrint('Subscription sync failed: $e');
+    }
+
+    EasyLoading.showSuccess(successMessage);
+
+    final savedRole = await _prefHelper.getSelectedRole();
+    _navigateToRoleSpecificScreen(resolvedRole ?? savedRole);
+  }
+
+  void _showDeviceSwitchPrompt({
+    required DeviceAuthException deviceErr,
+    required String phoneNumber,
+    required String password,
+  }) {
+    final ctx = Get.overlayContext ?? Get.context;
+    if (ctx == null) {
+      EasyLoading.showError(deviceErr.message);
+      return;
+    }
+
+    final canSwitch =
+        deviceErr.errorCode == 'DEVICE_MISMATCH' && deviceErr.canSelfSwitch;
+    final supportPhone = (deviceErr.contactSupport?.trim().isNotEmpty == true)
+        ? deviceErr.contactSupport!.trim()
+        : '+255767856318';
+
+    showModalBottomSheet<void>(
+      context: ctx,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final isSendingOtp = false.obs;
+
+        return Container(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    color: canSwitch
+                        ? Colors.blue.shade50
+                        : Colors.orange.shade50,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    canSwitch
+                        ? Icons.phonelink_setup_rounded
+                        : Icons.phonelink_lock_rounded,
+                    size: 30,
+                    color: canSwitch
+                        ? AppColors.primaryButtonColor
+                        : Colors.orange.shade800,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  canSwitch
+                      ? 'Switch to This Device?'
+                      : 'Device Switch Unavailable',
+                  textAlign: TextAlign.center,
+                  style: getTextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                if (deviceErr.boundDeviceModel != null &&
+                    deviceErr.boundDeviceModel!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'Active Device: ${deviceErr.boundDeviceModel}',
+                      style: getTextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  deviceErr.message,
+                  textAlign: TextAlign.center,
+                  style: getTextStyle(
+                    fontSize: 13.5,
+                    color: Colors.grey.shade700,
+                    height: 1.45,
+                  ),
+                ),
+                if (deviceErr.remainingInWindow != null ||
+                    deviceErr.remainingInYear != null) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.shade50.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.blue.shade100),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: Colors.blue.shade700,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Remaining switches: ${deviceErr.remainingInWindow ?? '-'} this period • ${deviceErr.remainingInYear ?? '-'} this year. Your subscription & quotas stay intact.',
+                            style: getTextStyle(
+                              fontSize: 12,
+                              color: Colors.blue.shade900,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                if (canSwitch)
+                  Obx(
+                    () => SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: isSendingOtp.value
+                            ? null
+                            : () async {
+                                try {
+                                  isSendingOtp.value = true;
+                                  final newDeviceId =
+                                      await DeviceIdentityService.getOrCreateDeviceId();
+                                  final otpResp =
+                                      await AuthService.requestDeviceSwitchOtp(
+                                        phoneNumber: phoneNumber,
+                                        password: password,
+                                        newDeviceId: newDeviceId,
+                                      );
+                                  if (sheetCtx.mounted) {
+                                    Navigator.of(sheetCtx).pop();
+                                  }
+                                  EasyLoading.showSuccess(
+                                    'OTP sent to $phoneNumber',
+                                  );
+                                  Get.toNamed(
+                                    AppRoute.removeScreen,
+                                    arguments: {
+                                      'phoneNumber': phoneNumber,
+                                      'password': password,
+                                      'newDeviceId': newDeviceId,
+                                      'boundDeviceModel':
+                                          deviceErr.boundDeviceModel,
+                                      'remainingInWindow':
+                                          otpResp['remainingInWindow'] ??
+                                          deviceErr.remainingInWindow,
+                                      'remainingInYear':
+                                          otpResp['remainingInYear'] ??
+                                          deviceErr.remainingInYear,
+                                      'contactSupport': supportPhone,
+                                    },
+                                  );
+                                } on DeviceAuthException catch (switchErr) {
+                                  if (sheetCtx.mounted) {
+                                    Navigator.of(sheetCtx).pop();
+                                  }
+                                  _showDeviceSwitchPrompt(
+                                    deviceErr: switchErr,
+                                    phoneNumber: phoneNumber,
+                                    password: password,
+                                  );
+                                } catch (err) {
+                                  EasyLoading.showError(
+                                    err.toString().replaceAll(
+                                      'Exception: ',
+                                      '',
+                                    ),
+                                  );
+                                } finally {
+                                  isSendingOtp.value = false;
+                                }
+                              },
+                        icon: isSendingOtp.value
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.sms_outlined, size: 20),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            isSendingOtp.value
+                                ? 'Sending OTP...'
+                                : 'Verify via OTP & Switch Device',
+                            maxLines: 1,
+                            style: getTextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryButtonColor,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: AppColors.primaryButtonColor
+                              .withValues(alpha: 0.6),
+                          disabledForegroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(52),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () async {
+                        final uri = Uri.parse('tel:$supportPhone');
+                        if (await canLaunchUrl(uri)) {
+                          await launchUrl(uri);
+                        } else {
+                          EasyLoading.showInfo('Support: $supportPhone');
+                        }
+                      },
+                      icon: const Icon(Icons.support_agent_rounded, size: 20),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Contact Support ($supportPhone)',
+                          maxLines: 1,
+                          style: getTextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primaryButtonColor,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(52),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                if (canSwitch)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final uri = Uri.parse('tel:$supportPhone');
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri);
+                      } else {
+                        EasyLoading.showInfo('Support: $supportPhone');
+                      }
+                    },
+                    icon: const Icon(Icons.support_agent_rounded, size: 16),
+                    label: Text(
+                      'Need help? Contact Support ($supportPhone)',
+                      style: getTextStyle(
+                        fontSize: 12.5,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                  ),
+                SizedBox(
+                  width: double.infinity,
+                  height: 40,
+                  child: TextButton(
+                    onPressed: () => Navigator.of(sheetCtx).pop(),
+                    child: Text(
+                      'Cancel',
+                      style: getTextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _persistRole(String? role) async {

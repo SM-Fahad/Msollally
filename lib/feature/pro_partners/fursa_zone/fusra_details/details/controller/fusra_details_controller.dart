@@ -12,6 +12,8 @@ import 'package:msollaally/core/services/device_download_service.dart';
 import 'package:msollaally/core/services/end_points.dart';
 import 'package:msollaally/core/services/network_caller.dart';
 import 'package:msollaally/core/services/share_preferrance_helper.dart';
+import 'package:msollaally/feature/student/campus/campus_home/model/fursa_integration_models.dart';
+import 'package:msollaally/feature/student/campus/campus_home/service/fursa_service.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
@@ -26,8 +28,14 @@ part '../widgets/fusra_details_video_fullscreen.dart';
 class FusraDetailsController extends GetxController {
   final NetworkCaller _networkCaller = NetworkCaller();
   final SharedPreferenceHelper _prefs = SharedPreferenceHelper();
+  final FursaService _fursaService = FursaService();
 
-  final List<String> tabs = const ['Analytics', 'Registrations', 'Details'];
+  final List<String> tabs = const [
+    'Analytics',
+    'Q&A',
+    'Registrations',
+    'Details',
+  ];
 
   final String competitionTitle = '';
   final String competitionSubtitle = '';
@@ -65,6 +73,8 @@ class FusraDetailsController extends GetxController {
   final isStatsLoading = false.obs;
   final isPrizesLoading = false.obs;
   final isTopSchoolsLoading = false.obs;
+  final isForbiddenAccess = false.obs;
+  final scopedAnalytics = Rxn<ProPartnerCompetitionAnalyticsModel>();
   final errorMessage = ''.obs;
   final statsData = <String, num>{}.obs;
   final prizes = <Map<String, dynamic>>[].obs;
@@ -120,22 +130,86 @@ class FusraDetailsController extends GetxController {
     return value.toStringAsFixed(2);
   }
 
+  /// Scoped Competition Analytics: GET /pro-partner/competitions/:id/analytics
+  /// Returns 403 Forbidden if the competition belongs to another Pro-Partner.
   Future<void> fetchAllAnalytics(String id) async {
+    final parsedId = int.tryParse(id);
+    if (parsedId == null || parsedId <= 0) return;
     if (isLoading.value) return;
+
     isLoading.value = true;
+    isForbiddenAccess.value = false;
     errorMessage.value = '';
 
-    await Future.wait([
-      fetchCompetitionStats(id),
-      fetchPrizes(id),
-      fetchTopSchools(id),
-    ]);
+    try {
+      final res = await _fursaService.fetchProPartnerAnalytics(parsedId);
+      if (res.isForbidden) {
+        isForbiddenAccess.value = true;
+        scopedAnalytics.value = null;
+        statsData.clear();
+        prizes.clear();
+        topSchools.clear();
+        errorMessage.value =
+            res.errorMessage ??
+            '403 Forbidden: This competition belongs to another Pro-Partner.';
+        return;
+      }
 
-    isLoading.value = false;
-    if (statsData.isEmpty && prizes.isEmpty && topSchools.isEmpty) {
-      errorMessage.value = errorMessage.value.isEmpty
-          ? 'Unable to load analytics data'
-          : errorMessage.value;
+      if (res.analytics != null) {
+        final a = res.analytics!;
+        scopedAnalytics.value = a;
+        if (a.competitionName.isNotEmpty && competitionName.value.isEmpty) {
+          competitionName.value = a.competitionName;
+        }
+
+        // Sync summary map & legacy lists for compatibility across existing widgets
+        statsData.value = {
+          'activeRegistrations': a.engagement.totalRegistrations,
+          'completedLearning': a.engagement.completedAllLearningCount,
+          'passedQualification': a.qualificationQuiz.passedCount,
+          'finalsPassed': a.finalistCount,
+        };
+
+        prizes.value = a.prizes
+            .map(
+              (p) => <String, dynamic>{
+                'rank': p.rank,
+                'title': p.title,
+                'prize': p.prize,
+                'amount': p.prize,
+                'reward': p.prize,
+              },
+            )
+            .toList();
+
+        topSchools.value = a.universityBreakdown
+            .asMap()
+            .entries
+            .map(
+              (e) => <String, dynamic>{
+                'rank': e.key + 1,
+                'name': e.value.university,
+                'schoolName': e.value.university,
+                'university': e.value.university,
+                'students': e.value.registrations,
+                'participantsCount': e.value.registrations,
+                'qualified': e.value.qualifiers,
+                'learningCompletions': e.value.learningCompletions,
+                'finalists': e.value.finalists,
+              },
+            )
+            .toList();
+
+        errorMessage.value = '';
+        return;
+      }
+
+      errorMessage.value =
+          res.errorMessage ?? 'Unable to load competition analytics.';
+    } catch (e) {
+      errorMessage.value = 'Unable to load competition analytics.';
+    } finally {
+      isLoading.value = false;
     }
   }
 
@@ -305,6 +379,25 @@ class FusraDetailsController extends GetxController {
     errorMessage.value = msg.isNotEmpty ? msg : fallback;
   }
 
+  void loadCompetitionWorkspace(String id) {
+    if (id.isEmpty) return;
+    if (competitionId.value == id &&
+        (scopedAnalytics.value != null || isLoading.value)) {
+      return;
+    }
+    competitionId.value = id;
+    scopedAnalytics.value = null;
+    isForbiddenAccess.value = false;
+    errorMessage.value = '';
+    registeredStudents.clear();
+    currentRegistrationPage.value = 1;
+    hasMoreRegistrations.value = true;
+
+    fetchAllAnalytics(id);
+    fetchCompetitionDetails(id);
+    fetchRegistrations();
+  }
+
   @override
   void onInit() {
     super.onInit();
@@ -313,12 +406,12 @@ class FusraDetailsController extends GetxController {
       (query) => fetchRegistrations(search: query),
       time: const Duration(milliseconds: 450),
     );
-    final argumentId = Get.arguments?.toString();
+    final rawArgs = Get.arguments;
+    final String? argumentId = rawArgs is Map
+        ? rawArgs['competitionId']?.toString()
+        : rawArgs?.toString();
     if (argumentId != null && argumentId.isNotEmpty) {
-      competitionId.value = argumentId;
-      fetchCompetitionDetails(argumentId);
-      fetchAllAnalytics(argumentId);
-      fetchRegistrations();
+      loadCompetitionWorkspace(argumentId);
     }
     registrationsScrollController.addListener(_onRegistrationsScroll);
   }

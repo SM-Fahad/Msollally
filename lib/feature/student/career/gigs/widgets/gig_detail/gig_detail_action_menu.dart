@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:msollaally/core/services/user_role_service.dart';
 
 import '../../controller/gigs_controller.dart';
 import '../../screen/create_gig_screen.dart';
@@ -22,6 +23,7 @@ class GigDetailActionMenu extends StatelessWidget {
       builder: (context, snapshot) {
         final currentUserId = snapshot.data ?? -1;
         final isOwner =
+            UserRoleService.isStudent &&
             currentUserId != -1 &&
             gig.author != null &&
             gig.author!.id == currentUserId;

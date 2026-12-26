@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:msollaally/routes/app_route.dart';
 import 'package:get/get.dart';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:msollaally/feature/student/campus/campus_home/controller/student_campus_controller.dart';
+import 'package:msollaally/routes/app_route.dart';
 
 class FinalQuizDialog extends StatelessWidget {
   const FinalQuizDialog({super.key});
@@ -10,23 +9,21 @@ class FinalQuizDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = Get.find<StudentCampusController>();
-    final comp = controller.competitionsList.isNotEmpty
-        ? controller.competitionsList.first
-        : null;
+    final comp = controller.activeCompetition;
+    final statePrizes = controller.activeStudentState.value?.prizes ?? const [];
 
     final questionsCount = comp?.finalQuizQuestionsCount ?? 50;
     final timeLimit = comp?.finalQuizTimeLimit ?? 45;
     final topLimit = comp?.qualificationTopLimit ?? 1000;
-    final prizesList = comp?.prizes ?? [];
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       elevation: 0,
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 450, maxHeight: 650),
-        padding: const EdgeInsets.all(24),
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 650),
+        padding: const EdgeInsets.all(22),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
@@ -42,27 +39,90 @@ class FinalQuizDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _buildHeader(context),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             Flexible(
               child: SingleChildScrollView(
                 physics: const BouncingScrollPhysics(),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    _buildAntiCheatWarning(),
+                    const SizedBox(height: 16),
                     _buildInfoBox(
                       questionsCount,
                       timeLimit,
                       topLimit,
-                      prizesList.length,
+                      statePrizes.isNotEmpty
+                          ? statePrizes.length
+                          : (comp?.prizes?.length ?? 3),
                     ),
-                    const SizedBox(height: 20),
-                    _buildPrizeStructure(prizesList),
+                    if (statePrizes.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Gift of the Week Prizes',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14.5,
+                                color: Color(0xFF1E293B),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            ...statePrizes.take(3).map((slot) {
+                              final emoji = slot.rank == 1
+                                  ? '🥇'
+                                  : (slot.rank == 2 ? '🥈' : '🥉');
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      emoji,
+                                      style: const TextStyle(fontSize: 17),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        slot.title,
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          color: Color(0xFF475569),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      slot.prize,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 24),
-            _buildFooterButtons(context),
+            const SizedBox(height: 20),
+            _buildFooterButtons(context, comp?.id ?? 0),
           ],
         ),
       ),
@@ -74,7 +134,7 @@ class FinalQuizDialog extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(11),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
@@ -86,29 +146,29 @@ class FinalQuizDialog extends StatelessWidget {
           child: const Icon(
             Icons.emoji_events_outlined,
             color: Colors.white,
-            size: 28,
+            size: 26,
           ),
         ),
-        const SizedBox(width: 16),
-        Expanded(
+        const SizedBox(width: 14),
+        const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                "Final Quiz",
+              Text(
+                'Weekly Final',
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 19,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF1E293B),
                 ),
               ),
-              const SizedBox(height: 4),
+              SizedBox(height: 3),
               Text(
-                "Final Stage of the Competition",
+                'Server-Timed Finalist Round',
                 style: TextStyle(
-                  fontSize: 14,
-                  color: const Color(0xFF64748B),
-                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                  color: Color(0xFF64748B),
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -124,6 +184,53 @@ class FinalQuizDialog extends StatelessWidget {
     );
   }
 
+  Widget _buildAntiCheatWarning() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFFCA5A5)),
+      ),
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                color: Color(0xFFDC2626),
+                size: 20,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Do Not Minimize or Leave the App',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
+                    color: Color(0xFF991B1B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6),
+          Text(
+            '• 1st App Minimize / Backgrounding = Immediate Cycle Disqualification (QUIZ_MINIMIZED).\n'
+            '• Tie-breaker is computed strictly from server start vs submit timestamps.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: Color(0xFFB91C1C),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildInfoBox(
     int questions,
     int timeLimit,
@@ -132,52 +239,34 @@ class FinalQuizDialog extends StatelessWidget {
   ) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFFDE68A)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.stars_outlined,
-                color: Color(0xFFD97706),
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                "Finals Information",
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                  color: Color(0xFF92400E),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
           _infoItem(
             Icons.help_outline,
-            "Questions",
-            "$questions Comprehensive",
+            'Questions',
+            '$questions Shuffled Multiple Choice',
           ),
-          _infoItem(Icons.timer_outlined, "Time Limit", "$timeLimit minutes"),
-          _infoItem(Icons.speed_outlined, "Scoring", "Accuracy + Speed"),
           _infoItem(
-            Icons.groups_outlined,
-            "Participants",
-            "Top $topLimit qualifiers",
+            Icons.timer_outlined,
+            'Server Timer',
+            '$timeLimit minutes',
+          ),
+          _infoItem(
+            Icons.speed_outlined,
+            'Ranking',
+            'Coins → Accuracy % → Fastest Server Time',
           ),
           _infoItem(
             Icons.card_giftcard_outlined,
-            "Prizes",
-            prizeCount > 0
-                ? "Top $prizeCount win cash & gifts"
-                : "Exciting prizes to win!",
+            'Prizes',
+            'Top $prizeCount finalists win Gift-of-the-Week rewards',
           ),
         ],
       ),
@@ -186,19 +275,22 @@ class FinalQuizDialog extends StatelessWidget {
 
   Widget _infoItem(IconData icon, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: const Color(0xFFB45309)),
-          const SizedBox(width: 12),
+          Icon(icon, size: 17, color: const Color(0xFFB45309)),
+          const SizedBox(width: 10),
           Expanded(
             child: RichText(
               text: TextSpan(
-                style: const TextStyle(fontSize: 14, color: Color(0xFF78350F)),
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: Color(0xFF78350F),
+                ),
                 children: [
                   TextSpan(
-                    text: "$label: ",
+                    text: '$label: ',
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF92400E),
@@ -214,102 +306,21 @@ class FinalQuizDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildPrizeStructure(List<dynamic> prizesList) {
-    if (prizesList.isEmpty) return const SizedBox.shrink();
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            "Prize Structure",
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 16),
-          ...prizesList.asMap().entries.map((entry) {
-            final index = entry.key;
-            final prizeData = entry.value;
-            String emoji = "🏅";
-            if (index == 0) emoji = "🥇";
-            if (index == 1) emoji = "🥈";
-            if (index == 2) emoji = "🥉";
-
-            final title = prizeData['title'] ?? 'Prize';
-            final amount = prizeData['amount'] ?? '';
-
-            return _prizeRow(emoji, title, amount);
-          }),
-        ],
-      ),
-    );
-  }
-
-  Widget _prizeRow(String emoji, String rank, String prize) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(emoji, style: const TextStyle(fontSize: 18)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              rank,
-              style: const TextStyle(
-                fontSize: 14,
-                color: Color(0xFF475569),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            prize,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-              color: Color(0xFF1E293B),
-            ),
-            textAlign: TextAlign.right,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFooterButtons(BuildContext context) {
+  Widget _buildFooterButtons(BuildContext context, int competitionId) {
     return Row(
       children: [
         Expanded(
           child: OutlinedButton(
             onPressed: () => Navigator.pop(context),
             style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               side: const BorderSide(color: Color(0xFFCBD5E1)),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
             child: const Text(
-              "Cancel",
+              'Cancel',
               style: TextStyle(
                 color: Color(0xFF475569),
                 fontWeight: FontWeight.w600,
@@ -317,37 +328,21 @@ class FinalQuizDialog extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 14),
         Expanded(
           child: ElevatedButton(
-            onPressed: () async {
-              EasyLoading.show(status: 'Loading questions...');
-              try {
-                final controller = Get.find<StudentCampusController>();
-                final compId = controller.competitionsList.isNotEmpty
-                    ? controller.competitionsList.first.id
-                    : 2;
-                await controller.loadQuizQuestions(
-                  competitionId: compId,
-                  quizType: 'WEEKLY_FINAL',
-                  weekNumber: 1,
-                );
-                EasyLoading.dismiss();
-                if (controller.quizQuestions.isEmpty) {
-                  EasyLoading.showError(
-                    'No questions available for this competition yet.',
-                  );
-                  return;
-                }
-                Get.back();
-                Get.toNamed(AppRoute.qualificationQuizScreen);
-              } catch (e) {
-                EasyLoading.dismiss();
-                EasyLoading.showError('Failed to load quiz questions');
-              }
+            onPressed: () {
+              Navigator.pop(context);
+              Get.toNamed(
+                AppRoute.qualificationQuizScreen,
+                arguments: {
+                  'competitionId': competitionId,
+                  'quizType': 'WEEKLY_FINAL',
+                },
+              );
             },
             style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               backgroundColor: const Color(0xFFD97706),
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -355,7 +350,7 @@ class FinalQuizDialog extends StatelessWidget {
               ),
             ),
             child: const Text(
-              "Begin Final",
+              'Begin Final',
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,

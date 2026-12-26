@@ -56,6 +56,10 @@ class InboxController extends GetxController {
 
     if (selectedTab.value == 'Courses') {
       list = list.where((c) => c.isGroup).toList();
+    } else if (selectedTab.value == 'Gigs') {
+      list = list.where((c) => c.isGigChat).toList();
+    } else if (selectedTab.value == 'Direct') {
+      list = list.where((c) => !c.isGroup && !c.isGigChat).toList();
     }
 
     if (searchQuery.value.isNotEmpty) {
